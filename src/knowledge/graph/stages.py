@@ -16,6 +16,7 @@ from ..ingestion.chunker import Chunker
 from ..ingestion.markdown_parser import resolve_internal_target, resolve_links
 from ..settings import Settings
 from ..storage import database
+from ..storage.records import ChunkRecord, ExtractionMethod, LinkRecord
 from .run_stats import RunStats
 
 
@@ -93,12 +94,12 @@ def stage_process_article(
         conn,
         article_id,
         [
-            {
-                "position": chunk.position,
-                "heading_path": chunk.heading_path,
-                "text": chunk.text,
-                "token_count": chunk.token_count,
-            }
+            ChunkRecord(
+                position=chunk.position,
+                heading_path=chunk.heading_path,
+                text=chunk.text,
+                token_count=chunk.token_count,
+            )
             for chunk in chunks
         ],
     )
@@ -173,18 +174,18 @@ def stage_process_article(
         conn,
         article_id,
         [
-            {
-                "link_type": link.link_type,
-                "target": link.target,
-                "label": link.label,
-                "source_heading_path": link.source_heading_path,
-                "target_article_id": articles_by_path.get(link.target_article_path)
+            LinkRecord(
+                link_type=link.link_type,
+                target=link.target,
+                label=link.label,
+                source_heading_path=link.source_heading_path,
+                target_article_id=articles_by_path.get(link.target_article_path)
                 if link.target_article_path
                 else None,
-                "target_article_path": link.target_article_path,
-                "extraction_method": "markdown_ast",
-                "processing_version": processing_version,
-            }
+                target_article_path=link.target_article_path,
+                extraction_method=ExtractionMethod.MARKDOWN_AST,
+                processing_version=processing_version,
+            )
             for link in resolved.links
         ],
         processing_version,
@@ -204,7 +205,9 @@ def stage_refresh_link_resolutions(conn, articles_by_path: dict[str, int], all_p
     database.refresh_article_link_resolutions(conn, articles_by_path)
     resolutions = []
     for row in database.unresolved_internal_links(conn):
-        target_path = resolve_internal_target(row["target"], all_paths)
+        target_path = resolve_internal_target(
+            row["target"], all_paths, source_path=row["source_path"]
+        )
         if target_path:
             resolutions.append((row["id"], articles_by_path[target_path], target_path))
     database.resolve_article_links(conn, resolutions)
@@ -297,6 +300,11 @@ def stage_export(
         return
     from ..export.obsidian import write_concept_pages, write_related_reports
 
-    stats.concept_pages = len(write_concept_pages(conn, settings.paths.concepts_dir))
+    articles_dir = settings.paths.articles_dir
+    stats.concept_pages = len(
+        write_concept_pages(conn, settings.paths.concepts_dir, articles_dir=articles_dir)
+    )
     related_dir = settings.paths.concepts_dir.parent / "export" / "related"
-    stats.reports = len(write_related_reports(conn, related_dir, settings.export.related_top_n))
+    stats.reports = len(
+        write_related_reports(conn, related_dir, settings.export.related_top_n, articles_dir=articles_dir)
+    )

@@ -65,6 +65,49 @@ def test_parse_frontmatter_headings_and_fences(fixture_articles):
     assert any("docker compose up -d" in text for text in fences)
 
 
+def test_nested_relative_markdown_link_resolves_against_source_dir(settings):
+    articles = settings.paths.articles_dir
+    (articles / "guides").mkdir(parents=True)
+    (articles / "guides" / "b.md").write_text("# B\n", encoding="utf-8")
+    (articles / "guides" / "a.md").write_text("# A\n\nSee [B](b.md)\n", encoding="utf-8")
+    parsed = parse_article("guides/a.md", (articles / "guides" / "a.md").read_text(encoding="utf-8"))
+    resolved = resolve_links(parsed, ["guides/a.md", "guides/b.md"])
+    internal = [
+        link
+        for link in resolved.links
+        if link.link_type == "markdown_link" and link.target == "b.md"
+    ]
+    assert len(internal) == 1
+    assert internal[0].target_article_path == "guides/b.md"
+
+
+def test_percent_encoded_markdown_target_resolves(settings):
+    articles = settings.paths.articles_dir
+    articles.mkdir(parents=True, exist_ok=True)
+    (articles / "My Note.md").write_text("# Note\n", encoding="utf-8")
+    text = "# Home\n\n[note](My%20Note.md)\n"
+    parsed = parse_article("index.md", text)
+    resolved = resolve_links(parsed, ["index.md", "My Note.md"])
+    target_paths = {link.target_article_path for link in resolved.links if link.link_type == "markdown_link"}
+    assert "My Note.md" in target_paths
+
+
+def test_reference_style_markdown_link_is_extracted(settings):
+    text = "# Doc\n\n[Read B][b]\n\n[b]: b.md\n"
+    parsed = parse_article("a.md", text)
+    resolved = resolve_links(parsed, ["a.md", "b.md"])
+    assert any(
+        link.link_type == "markdown_link" and link.target == "b.md" for link in resolved.links
+    )
+
+
+def test_wiki_link_inside_inline_code_is_ignored(settings):
+    text = "# Doc\n\nThe syntax is `[[b]]`.\n"
+    parsed = parse_article("a.md", text)
+    resolved = resolve_links(parsed, ["a.md", "b.md"])
+    assert not any(link.link_type == "wiki_link" for link in resolved.links)
+
+
 def test_resolve_internal_and_external_references(fixture_articles):
     parsed = parse_article(ARTICLE_A, fixture_articles[ARTICLE_A])
     corpus_paths = [

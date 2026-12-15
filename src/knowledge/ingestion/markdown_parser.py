@@ -12,6 +12,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 from typing import Iterable, Sequence
+from urllib.parse import unquote
 
 import yaml
 from markdown_it import MarkdownIt
@@ -71,6 +72,7 @@ class ParsedArticle:
     rel_path: str
     frontmatter: Frontmatter
     title: str
+    body: str
     blocks: list[Block]
     sections: list[Section]
     links: list[LinkRef] = field(default_factory=list)
@@ -159,36 +161,63 @@ def _iter_paragraph_blocks(
         yield heading_path, block
 
 
-def extract_markdown_links(blocks: Sequence[Block]) -> list[tuple[str, str, str]]:
-    """Return (target, label, heading_path) for Markdown hyperlinks."""
+def _prose_without_inline_code(children: Iterable) -> str:
+    parts: list[str] = []
+    for child in children:
+        if child.type == "text":
+            parts.append(child.content)
+        elif child.type == "softbreak":
+            parts.append(" ")
+    return "".join(parts)
+
+
+def _links_from_inline_children(
+    children: Iterable, heading_path: str, links: list[tuple[str, str, str]]
+) -> None:
+    pending_target: str | None = None
+    pending_label: list[str] = []
+    for child in children:
+        if child.type == "link_open":
+            pending_target = child.attrGet("href")
+            pending_label = []
+        elif child.type == "link_close":
+            if pending_target is not None:
+                links.append((pending_target, "".join(pending_label).strip(), heading_path))
+            pending_target = None
+        elif pending_target is not None:
+            pending_label.append(_children_text([child]))
+
+
+def extract_markdown_links(blocks: Sequence[Block], *, document_body: str) -> list[tuple[str, str, str]]:
+    """Extract Markdown hyperlinks from the document AST (reference definitions preserved)."""
+    links: list[tuple[str, str, str]] = []
+    heading_path = ""
+    pending_level = 0
+    for token in _MD_PARSER.parse(document_body):
+        if token.type == "heading_open":
+            pending_level = int(token.tag[1:])
+        elif token.type == "inline":
+            if pending_level:
+                heading_path = token.content.strip()
+                pending_level = 0
+                continue
+            if token.children:
+                _links_from_inline_children(token.children, heading_path, links)
+    return links
+
+
+def extract_wiki_links(blocks: Sequence[Block]) -> list[tuple[str, str, str]]:
+    """Return wiki-links from prose inline tokens (not inline code)."""
     links: list[tuple[str, str, str]] = []
     for heading_path, block in _iter_paragraph_blocks(blocks):
         for token in _MD_PARSER.parse(block.text):
             if token.type != "inline" or not token.children:
                 continue
-            pending_target: str | None = None
-            pending_label: list[str] = []
-            for child in token.children:
-                if child.type == "link_open":
-                    pending_target = child.attrGet("href")
-                    pending_label = []
-                elif child.type == "link_close":
-                    if pending_target is not None:
-                        links.append((pending_target, "".join(pending_label).strip(), heading_path))
-                    pending_target = None
-                elif pending_target is not None:
-                    pending_label.append(_children_text([child]))
-    return links
-
-
-def extract_wiki_links(blocks: Sequence[Block]) -> list[tuple[str, str, str]]:
-    """Return (target, label, heading_path) for Obsidian wiki-links."""
-    links: list[tuple[str, str, str]] = []
-    for heading_path, block in _iter_paragraph_blocks(blocks):
-        for match in WIKI_LINK_RE.finditer(block.text):
-            target = match.group(1).strip()
-            label = match.group(2).strip() if match.group(2) else target
-            links.append((target, label, heading_path))
+            prose = _prose_without_inline_code(token.children)
+            for match in WIKI_LINK_RE.finditer(prose):
+                target = match.group(1).strip()
+                label = match.group(2).strip() if match.group(2) else target
+                links.append((target, label, heading_path))
     return links
 
 
@@ -241,15 +270,24 @@ def _unique_stem_matches(stem: str, article_paths: Sequence[str]) -> list[str]:
     return matches
 
 
-def resolve_internal_target(raw_target: str, article_paths: Sequence[str]) -> str | None:
+def resolve_internal_target(
+    raw_target: str,
+    article_paths: Sequence[str],
+    *,
+    source_path: str | None = None,
+) -> str | None:
     """Resolve an internal reference to a known article relative path."""
     if not raw_target:
         return None
     if raw_target.lower().startswith(EXTERNAL_PREFIXES) or raw_target.startswith("#"):
         return None
-    target = raw_target.split("#", 1)[0].strip()
+    target = unquote(raw_target.split("#", 1)[0].strip())
     if not target:
         return None
+    if source_path and not target.startswith("/") and "://" not in target.lower():
+        base_dir = posixpath.dirname(source_path)
+        if base_dir and base_dir != ".":
+            target = posixpath.normpath(posixpath.join(base_dir, target))
     normalized = posixpath.normpath(target)
     candidates = [normalized]
     if not normalized.lower().endswith(".md"):
@@ -280,11 +318,11 @@ def resolve_links(parsed: ParsedArticle, article_paths: Sequence[str]) -> Parsed
         seen.add(key)
         resolved.append(link)
 
-    for target, label, heading_path in extract_markdown_links(parsed.blocks):
+    for target, label, heading_path in extract_markdown_links(parsed.blocks, document_body=parsed.body):
         if target.lower().startswith(EXTERNAL_PREFIXES):
             add(LinkRef(EXTERNAL_URL_TYPE, target, label, heading_path))
             continue
-        target_path = resolve_internal_target(target, article_paths)
+        target_path = resolve_internal_target(target, article_paths, source_path=parsed.rel_path)
         add(
             LinkRef(
                 MARKDOWN_LINK_TYPE,
@@ -296,7 +334,7 @@ def resolve_links(parsed: ParsedArticle, article_paths: Sequence[str]) -> Parsed
             )
         )
     for target, label, heading_path in extract_wiki_links(parsed.blocks):
-        target_path = resolve_internal_target(target, article_paths)
+        target_path = resolve_internal_target(target, article_paths, source_path=parsed.rel_path)
         add(
             LinkRef(
                 WIKI_LINK_TYPE,
@@ -313,6 +351,7 @@ def resolve_links(parsed: ParsedArticle, article_paths: Sequence[str]) -> Parsed
         rel_path=parsed.rel_path,
         frontmatter=parsed.frontmatter,
         title=parsed.title,
+        body=parsed.body,
         blocks=parsed.blocks,
         sections=parsed.sections,
         links=resolved,
@@ -333,6 +372,7 @@ def parse_article(rel_path: str, text: str) -> ParsedArticle:
         rel_path=rel_path,
         frontmatter=frontmatter,
         title=title,
+        body=body,
         blocks=blocks,
         sections=build_sections(blocks, title),
     )

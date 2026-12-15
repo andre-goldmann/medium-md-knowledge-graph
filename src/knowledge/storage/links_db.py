@@ -6,7 +6,8 @@ import json
 import sqlite3
 from typing import Any, Iterable, Sequence
 
-from .schema_core import SCHEMA_VERSION, ArticleRow, ChunkRow, utc_now
+from .records import LinkRecord
+from .schema_core import utc_now
 
 # ---------------------------------------------------------------------------
 
@@ -14,11 +15,36 @@ from .schema_core import SCHEMA_VERSION, ArticleRow, ChunkRow, utc_now
 def replace_article_links(
     conn: sqlite3.Connection,
     article_id: int,
-    links: Iterable[dict[str, Any]],
+    links: Iterable[LinkRecord | dict[str, Any]],
     processing_version: str,
 ) -> None:
     conn.execute("DELETE FROM article_links WHERE article_id = ?", (article_id,))
     for link in links:
+        if isinstance(link, LinkRecord):
+            payload = link
+            conn.execute(
+                """
+                INSERT INTO article_links (
+                    article_id, link_type, target, label, source_heading_path,
+                    resolved, target_article_id, target_article_path,
+                    extraction_method, processing_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(article_id, link_type, target, label) DO NOTHING
+                """,
+                (
+                    article_id,
+                    payload.link_type,
+                    payload.target,
+                    payload.label,
+                    payload.source_heading_path,
+                    1 if payload.target_article_id else 0,
+                    payload.target_article_id,
+                    payload.target_article_path,
+                    payload.extraction_method,
+                    processing_version,
+                ),
+            )
+            continue
         conn.execute(
             """
             INSERT INTO article_links (
@@ -104,9 +130,11 @@ def unresolved_internal_links(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Internal reference rows stored unresolved (target article absent then)."""
     return conn.execute(
         """
-        SELECT id, target FROM article_links
-        WHERE resolved = 0 AND link_type IN ('markdown_link', 'wiki_link')
-        ORDER BY id
+        SELECT l.id, l.target, a.path AS source_path
+        FROM article_links l
+        JOIN articles a ON a.id = l.article_id
+        WHERE l.resolved = 0 AND l.link_type IN ('markdown_link', 'wiki_link')
+        ORDER BY l.id
         """
     ).fetchall()
 
