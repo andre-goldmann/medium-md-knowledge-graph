@@ -131,6 +131,24 @@ def test_semantic_channel_thresholds():
     assert not any(r.relationship_type in {RELATED_TO, SEMANTICALLY_SIMILAR} for r in records)
 
 
+def test_semantic_evidence_sections_follow_source_target_articles():
+    """source_section must belong to source_id after canonical pair orientation."""
+    pair = ArticlePairMatches(
+        article_a_id=1,
+        article_b_id=2,
+        article_score=0.91,
+        matches=[
+            ChunkMatch(11, 2, 0.91, "Older article > Section", "Newer article > Section"),
+        ],
+    )
+    records = build_relationships([pair], {}, [], RT, ST, "v1")
+    related = next(r for r in records if r.relationship_type == RELATED_TO)
+    semantic = next(e for e in related.evidence if e["type"] == "SEMANTIC_SIMILARITY")
+    assert related.source_id == 1
+    assert semantic["source_section"] == "Older article > Section"
+    assert semantic["target_section"] == "Newer article > Section"
+
+
 def test_semantic_evidence_cites_section_headings():
     pair = _pair(
         score=0.9,
