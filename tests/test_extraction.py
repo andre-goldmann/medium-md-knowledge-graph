@@ -4,7 +4,12 @@ import pytest
 import spacy
 
 from knowledge.extraction.concepts import extract_candidate_mentions, propose_candidates
-from knowledge.extraction.entities import build_nlp, extract_concept_mentions
+from knowledge.extraction.entities import (
+    NER_REJECTED_LABELS,
+    SPACY_NER_METHOD,
+    build_nlp,
+    extract_concept_mentions,
+)
 from knowledge.extraction.normalization import normalize_label, strip_markdown
 from knowledge.graph.builder import run_pipeline
 from knowledge.settings import ExtractionSettings
@@ -16,7 +21,7 @@ ARTICLE_A = "building-event-driven-microservices.md"
 def test_ruler_matches_names_and_aliases(nlp, alias_index):
     text = "We pair Kafka with Postgres and K8s, guided by DDD and EDA."
     mentions = extract_concept_mentions([text], nlp, alias_index)
-    assert mentions[0] == {
+    assert mentions[0].ruler == {
         "Apache Kafka": 1,
         "PostgreSQL": 1,
         "Kubernetes": 1,
@@ -25,11 +30,54 @@ def test_ruler_matches_names_and_aliases(nlp, alias_index):
     }
 
 
+def test_ner_entity_outside_vocabulary_is_retained(nlp, alias_index):
+    """General NER spans outside concepts.yaml are stored, not dropped by label."""
+
+    class _InjectEnts:
+        def __init__(self, base):
+            self._base = base
+
+        def pipe(self, texts, **kwargs):
+            from spacy.tokens import Span
+
+            token_specs = [
+                [(0, 2, "ORG"), (6, 8, "PERSON")],
+            ]
+            for text, ent_specs in zip(texts, token_specs):
+                doc = self._base(text)
+                ents = [Span(doc, start, end, label=label) for start, end, label in ent_specs]
+                doc.ents = ents
+                yield doc
+
+    text = "Acme Corp expanded in 2025 when Jane Doe joined."
+    mentions = extract_concept_mentions([text], _InjectEnts(nlp), alias_index)
+    assert mentions[0].ner == {"Acme Corp": 1, "Jane Doe": 1}
+    assert mentions[0].ruler == {}
+
+
+def test_ner_rejects_numeric_date_labels(nlp, alias_index):
+    class _InjectEnts:
+        def __init__(self, base):
+            self._base = base
+
+        def pipe(self, texts, **kwargs):
+            from spacy.tokens import Span
+
+            for text in texts:
+                doc = self._base(text)
+                assert "DATE" in NER_REJECTED_LABELS
+                doc.ents = [Span(doc, 0, 1, "DATE")]
+                yield doc
+
+    mentions = extract_concept_mentions(["2025 grows"], _InjectEnts(nlp), alias_index)
+    assert mentions[0].ner == {}
+
+
 def test_ruler_matches_hyphenated_names(nlp, alias_index):
     mentions = extract_concept_mentions(
         ["Domain-Driven Design and Event-Driven Architecture"], nlp, alias_index
     )
-    assert mentions[0] == {"Domain-Driven Design": 1, "Event-Driven Architecture": 1}
+    assert mentions[0].ruler == {"Domain-Driven Design": 1, "Event-Driven Architecture": 1}
 
 
 def test_entity_ruler_inserted_before_ner_with_overwrite(vocabulary):

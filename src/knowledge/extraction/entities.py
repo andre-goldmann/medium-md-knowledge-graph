@@ -8,6 +8,7 @@ downloads a model.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol, Sequence
 
 import spacy
@@ -16,6 +17,35 @@ from .normalization import ConceptSpec, normalize_label
 
 CONCEPT_LABEL = "CONCEPT"
 ENTITY_RULER_METHOD = "spacy_entity_ruler"
+SPACY_NER_METHOD = "spacy_ner"
+
+# spaCy labels we keep as named-entity mentions (others are discarded explicitly).
+NER_ACCEPTED_LABELS = frozenset(
+    {
+        "PERSON",
+        "ORG",
+        "GPE",
+        "PRODUCT",
+        "EVENT",
+        "FAC",
+        "NORP",
+        "WORK_OF_ART",
+        "LAW",
+        "LANGUAGE",
+    }
+)
+NER_REJECTED_LABELS = frozenset(
+    {
+        "DATE",
+        "TIME",
+        "PERCENT",
+        "MONEY",
+        "CARDINAL",
+        "ORDINAL",
+        "QUANTITY",
+    }
+)
+MIN_NER_SURFACE_CHARS = 2
 
 
 def _surface_pattern(surface: str) -> list[dict]:
@@ -88,26 +118,46 @@ class NlpLike(Protocol):
     def pipe(self, texts, **kwargs): ...
 
 
+@dataclass(frozen=True)
+class ChunkEntityMentions:
+    """Vocabulary hits from EntityRuler and general-NER surfaces stored separately."""
+
+    ruler: dict[str, int]
+    ner: dict[str, int]
+
+
+def _ner_surface_allowed(label: str, surface: str) -> bool:
+    if label in NER_REJECTED_LABELS or label not in NER_ACCEPTED_LABELS:
+        return False
+    text = surface.strip()
+    return len(text) >= MIN_NER_SURFACE_CHARS
+
+
 def extract_concept_mentions(
     texts: Sequence[str],
     nlp: NlpLike,
     alias_index: dict[str, str],
     batch_size: int = 64,
-) -> list[dict[str, int]]:
-    """Per text: canonical concept name -> occurrence frequency.
-
-    Entities come from the EntityRuler vocabulary match and are normalized
-    through the alias index.
-    """
-    mentions: list[dict[str, int]] = []
+) -> list[ChunkEntityMentions]:
+    """Per text: vocabulary mentions (EntityRuler) and general NER entity surfaces."""
+    mentions: list[ChunkEntityMentions] = []
     for doc in nlp.pipe(texts, batch_size=batch_size):
-        counts: dict[str, int] = {}
+        ruler_counts: dict[str, int] = {}
+        ner_counts: dict[str, int] = {}
         for ent in doc.ents:
-            if ent.label_ != CONCEPT_LABEL:
+            if ent.label_ == CONCEPT_LABEL:
+                canonical = alias_index.get(normalize_label(ent.text))
+                if canonical is None:
+                    continue
+                ruler_counts[canonical] = ruler_counts.get(canonical, 0) + 1
+                continue
+            if not _ner_surface_allowed(ent.label_, ent.text):
                 continue
             canonical = alias_index.get(normalize_label(ent.text))
-            if canonical is None:
+            if canonical is not None:
+                ruler_counts[canonical] = ruler_counts.get(canonical, 0) + 1
                 continue
-            counts[canonical] = counts.get(canonical, 0) + 1
-        mentions.append(counts)
+            name = ent.text.strip()
+            ner_counts[name] = ner_counts.get(name, 0) + 1
+        mentions.append(ChunkEntityMentions(ruler=ruler_counts, ner=ner_counts))
     return mentions

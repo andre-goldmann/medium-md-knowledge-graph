@@ -16,7 +16,11 @@ from typing import Callable
 from ..embeddings.encoder import embedding_input, embed_chunks, save_matrix
 from ..embeddings.similarity import ChunkMeta, compute_article_pair_matches
 from ..extraction import concepts as concept_extraction
-from ..extraction.entities import ENTITY_RULER_METHOD, extract_concept_mentions
+from ..extraction.entities import (
+    ENTITY_RULER_METHOD,
+    SPACY_NER_METHOD,
+    extract_concept_mentions,
+)
 from ..extraction.normalization import (
     build_alias_index,
     load_vocabulary,
@@ -181,12 +185,22 @@ def run_pipeline(
             for chunk, mentions in zip(
                 stored_chunks, extract_concept_mentions(chunk_texts, nlp_pipeline, alias_index)
             ):
-                for name, frequency in mentions.items():
+                for name, frequency in mentions.ruler.items():
                     concept_id = database.upsert_concept(
                         conn, name, _category_of(name, vocabulary), "approved"
                     )
                     database.add_chunk_mention(
                         conn, chunk.id, concept_id, frequency, ENTITY_RULER_METHOD, processing_version
+                    )
+                for name, frequency in mentions.ner.items():
+                    concept_id = database.upsert_concept(
+                        conn,
+                        name,
+                        concept_extraction.CANDIDATE_CATEGORY,
+                        concept_extraction.CANDIDATE_STATUS,
+                    )
+                    database.add_chunk_mention(
+                        conn, chunk.id, concept_id, frequency, SPACY_NER_METHOD, processing_version
                     )
             if chunk_texts:
                 candidates, candidate_counts = concept_extraction.extract_candidate_mentions(
