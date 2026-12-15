@@ -95,7 +95,7 @@ def test_eval_harness_reports_metrics(populated):
 
 
 def test_agent_tools_return_evidence(populated):
-    settings = populated
+    settings = replace(populated, features=replace(populated.features, phase4_agent_tools=True))
     conn = database.connect(settings.paths.database_path)
     try:
         article = database.list_articles(conn)[0]

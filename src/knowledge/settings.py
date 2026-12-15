@@ -78,7 +78,7 @@ class TraversalSettings:
 
 @dataclass(frozen=True)
 class FeaturesSettings:
-    phase4_agent_tools: bool = True
+    phase4_agent_tools: bool = False
 
 
 @dataclass(frozen=True)

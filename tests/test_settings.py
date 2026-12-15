@@ -33,6 +33,7 @@ def test_repository_config_loads_with_spec_defaults():
     assert settings.pipeline.processing_version == "v1"
     assert settings.traversal.max_hops == 4
     assert settings.traversal.max_concept_degree == 50
+    assert settings.features.phase4_agent_tools is False
 
 
 def test_chunking_accepts_spec_key_aliases(tmp_path):
