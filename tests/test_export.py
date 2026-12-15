@@ -149,6 +149,64 @@ def test_reports_do_not_collide_on_same_stem(settings, corpus, nlp, fake_encode,
         conn.close()
 
 
+def test_export_rejects_overlapping_articles_dir(settings, populated):
+    settings = populated
+    conn = database.connect(settings.paths.database_path)
+    try:
+        with pytest.raises(RuntimeError, match="articles_dir"):
+            write_concept_pages(conn, settings.paths.articles_dir, articles_dir=settings.paths.articles_dir)
+    finally:
+        conn.close()
+
+
+def test_export_uses_directory_preserving_article_wiki_links(tmp_path):
+    conn = database.connect(":memory:")
+    try:
+        database.initialize_schema(conn)
+        a_id = database.upsert_article(conn, "one/note.md", "a", title="One")
+        b_id = database.upsert_article(conn, "two/note.md", "b", title="Two")
+        c_id = database.upsert_concept(conn, "Shared", "concept", "approved")
+        database.add_article_mention(conn, a_id, c_id, "frontmatter_tag", "v1")
+        database.add_article_mention(conn, b_id, c_id, "frontmatter_tag", "v1")
+        text = write_concept_pages(conn, tmp_path / "concepts", articles_dir=tmp_path / "articles")[0].read_text(
+            encoding="utf-8"
+        )
+    finally:
+        conn.close()
+    assert "[[one/note|One]]" in text
+    assert "[[two/note|Two]]" in text
+
+
+def test_related_report_links_colliding_concept_pages(tmp_path):
+    conn = database.connect(":memory:")
+    try:
+        database.initialize_schema(conn)
+        source = database.upsert_article(conn, "src.md", "h", title="Source")
+        target = database.upsert_article(conn, "tgt.md", "h2", title="Target")
+        database.upsert_concept(conn, "C++", "technology", "approved")
+        database.upsert_concept(conn, "C", "technology", "approved")
+        write_concept_pages(conn, tmp_path / "concepts", articles_dir=tmp_path / "articles")
+        conn.execute(
+            """
+            INSERT INTO article_relationships (
+                source_id, target_id, relationship_type, score, evidence,
+                extraction_method, processing_version
+            ) VALUES (?, ?, 'RELATED_TO', 1.0, ?, 'rule', 'v1')
+            """,
+            (
+                source,
+                target,
+                __import__("json").dumps([{"type": "SHARED_CONCEPT", "concept": "C++"}]),
+            ),
+        )
+        conn.commit()
+        source_row = database.get_article_by_path(conn, "src.md")
+        report = render_related_report(conn, source_row, 5)
+    finally:
+        conn.close()
+    assert "[[c-2|C++]]" in report
+
+
 def test_concept_pages_do_not_collide_on_slug(tmp_path):
     conn = database.connect(":memory:")
     try:
