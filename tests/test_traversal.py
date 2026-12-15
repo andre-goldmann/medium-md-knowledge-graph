@@ -46,13 +46,33 @@ def test_high_degree_concept_edges_can_be_excluded(populated):
     settings = populated
     conn = database.connect(settings.paths.database_path)
     try:
-        graph = build_article_graph(conn, max_concept_degree=0)
-        share_edges = [
-            data
-            for _, _, data in graph.edges(data=True)
-            if data.get("relationship_type") == "SHARES_CONCEPT"
-        ]
-        assert not share_edges
+        # Synthetic corpus has low per-concept degree; 0 marks every used concept
+        # as high-degree so generic-only shortcuts are stripped.
+        max_degree = 0
+        assert max_degree < settings.traversal.max_concept_degree
+        graph = build_article_graph(conn, max_concept_degree=max_degree)
+
+        def edges_of(relationship_type: str):
+            return [
+                (left, right, data)
+                for left, right, data in graph.edges(data=True)
+                if data.get("relationship_type") == relationship_type
+            ]
+
+        assert not edges_of("SHARES_CONCEPT")
+        assert not edges_of("SEMANTICALLY_SIMILAR")
+
+        for left, right, _data in edges_of("RELATED_TO"):
+            rows = database.relationships_between(conn, left, right)
+            related = next(
+                row for row in rows if row["relationship_type"] == "RELATED_TO"
+            )
+            evidence = related["evidence"]
+            has_other = any(
+                item.get("type") in {"EXPLICIT_LINK", "SEMANTIC_SIMILARITY"}
+                for item in evidence
+            )
+            assert has_other, "generic-only RELATED_TO shortcuts must be excluded"
     finally:
         conn.close()
 

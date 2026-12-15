@@ -50,16 +50,35 @@ def build_article_graph(
     for row in database.list_articles(conn):
         graph.add_node(row.id, path=row.path, title=row.title, kind="article")
 
-    for rel in database.list_relationships(conn):
+    relationships = list(database.list_relationships(conn))
+    pair_shared: dict[tuple[int, int], list[str]] = {}
+    pair_has_link: set[tuple[int, int]] = set()
+    for rel in relationships:
+        key = _canonical_article_pair(rel["source_id"], rel["target_id"])
+        if rel["relationship_type"] == SHARES_CONCEPT:
+            names = _shared_concept_names(rel["evidence"])
+            if names:
+                pair_shared[key] = names
+        elif rel["relationship_type"] == EXPLICIT_LINK:
+            pair_has_link.add(key)
+
+    for rel in relationships:
         if rel["relationship_type"] not in TRAVERSAL_EDGE_TYPES:
             continue
         evidence = rel["evidence"]
-        if rel["relationship_type"] == SHARES_CONCEPT and _only_generic_concepts(
+        key = _canonical_article_pair(rel["source_id"], rel["target_id"])
+        if rel["relationship_type"] == SHARES_CONCEPT and _only_generic_shared_concepts(
             evidence, generic_names
         ):
             continue
         if rel["relationship_type"] == RELATED_TO and _related_to_only_generic(
             evidence, generic_names
+        ):
+            continue
+        if rel["relationship_type"] == SEMANTICALLY_SIMILAR and _semantic_similar_only_generic_concept(
+            pair_shared.get(key, []),
+            generic_names,
+            key in pair_has_link,
         ):
             continue
         source = rel["source_id"]
@@ -74,6 +93,29 @@ def build_article_graph(
     return graph
 
 
+def _canonical_article_pair(left: int, right: int) -> tuple[int, int]:
+    return (left, right) if left < right else (right, left)
+
+
+def _shared_concept_names(evidence: list[dict[str, Any]]) -> list[str]:
+    return [
+        str(item["concept"])
+        for item in evidence
+        if item.get("type") == "SHARED_CONCEPT" and item.get("concept")
+    ]
+
+
+def _only_generic_shared_concepts(
+    evidence: list[dict[str, Any]], generic_names: set[str]
+) -> bool:
+    if not generic_names:
+        return False
+    names = _shared_concept_names(evidence)
+    if not names:
+        return False
+    return all(name in generic_names for name in names)
+
+
 def _related_to_only_generic(evidence: list[dict[str, Any]], generic_names: set[str]) -> bool:
     """Drop RELATED_TO when shared concepts are generic and no other channel fired."""
     if not generic_names:
@@ -84,25 +126,20 @@ def _related_to_only_generic(evidence: list[dict[str, Any]], generic_names: set[
     )
     if has_other:
         return False
-    shared = [
-        str(item["concept"])
-        for item in evidence
-        if item.get("type") == "SHARED_CONCEPT" and item.get("concept")
-    ]
-    if not shared:
-        return False
-    return all(name in generic_names for name in shared)
+    return _only_generic_shared_concepts(evidence, generic_names) and bool(
+        _shared_concept_names(evidence)
+    )
 
 
-def _only_generic_concepts(evidence: list[dict[str, Any]], generic_names: set[str]) -> bool:
-    names = [
-        str(item["concept"])
-        for item in evidence
-        if item.get("type") == "SHARED_CONCEPT" and item.get("concept")
-    ]
-    if not names:
+def _semantic_similar_only_generic_concept(
+    shared_names: list[str],
+    generic_names: set[str],
+    has_explicit_link: bool,
+) -> bool:
+    """Drop SEMANTICALLY_SIMILAR when generic shared concepts are the only link reason."""
+    if has_explicit_link or not generic_names or not shared_names:
         return False
-    return all(name in generic_names for name in names)
+    return all(name in generic_names for name in shared_names)
 
 
 def find_path(
