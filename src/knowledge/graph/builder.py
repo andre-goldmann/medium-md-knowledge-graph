@@ -50,6 +50,8 @@ def run_pipeline(
     processing_version = settings.pipeline.processing_version
     model_version = settings.embeddings.model_name
 
+    stages.validate_articles_dir(paths.articles_dir)
+
     vocabulary = load_vocabulary(paths.concepts_config)
     alias_index = build_alias_index(vocabulary)
 

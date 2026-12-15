@@ -3,12 +3,33 @@
 import hashlib
 import json
 
+from dataclasses import replace
+
 import pytest
 
 from knowledge.graph.builder import run_pipeline, scan_article_files
 from knowledge.ingestion.markdown_parser import parse_article, resolve_links
 from knowledge.storage import database
 from corpus_constants import ARTICLE_A, ARTICLE_B
+
+
+def test_missing_articles_dir_does_not_mutate_database(settings, corpus, nlp, fake_encode, tokenizer):
+    run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        before = conn.execute("SELECT COUNT(*) AS n FROM articles").fetchone()["n"]
+    finally:
+        conn.close()
+    missing = settings.paths.articles_dir.parent / "no-such-articles"
+    bad_settings = replace(settings, paths=replace(settings.paths, articles_dir=missing))
+    with pytest.raises(RuntimeError, match="articles_dir"):
+        run_pipeline(bad_settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        after = conn.execute("SELECT COUNT(*) AS n FROM articles").fetchone()["n"]
+    finally:
+        conn.close()
+    assert after == before
 
 
 def test_scan_finds_markdown_recursively_and_ignores_hidden(settings):
