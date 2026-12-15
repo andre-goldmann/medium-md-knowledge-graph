@@ -25,12 +25,6 @@ def article_path_export_maps(
     return targets, report_names
 
 
-def article_wiki_targets(articles: list[ArticleRow]) -> dict[int, str]:
-    """Vault-relative Obsidian link targets that preserve nested paths when needed."""
-    targets, _ = article_path_export_maps(articles)
-    return targets
-
-
 def concept_filename_map(rows) -> dict[int, str]:
     used: set[str] = set()
     mapping: dict[int, str] = {}

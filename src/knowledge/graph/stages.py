@@ -317,13 +317,23 @@ def stage_export(
 ) -> None:
     if not run_export:
         return
+    from ..export.loaders import load_export_bundle
     from ..export.obsidian import write_concept_pages, write_related_reports
 
     articles_dir = settings.paths.articles_dir
+    bundle = load_export_bundle(conn)
     stats.concept_pages = len(
-        write_concept_pages(conn, settings.paths.concepts_dir, articles_dir=articles_dir)
+        write_concept_pages(
+            conn, settings.paths.concepts_dir, articles_dir=articles_dir, bundle=bundle
+        )
     )
     related_dir = settings.paths.concepts_dir.parent / "export" / "related"
     stats.reports = len(
-        write_related_reports(conn, related_dir, settings.export.related_top_n, articles_dir=articles_dir)
+        write_related_reports(
+            conn,
+            related_dir,
+            settings.export.related_top_n,
+            articles_dir=articles_dir,
+            bundle=bundle,
+        )
     )

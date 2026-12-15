@@ -62,7 +62,13 @@ def _predicted_related(conn, source_id: int, target_id: int) -> tuple[bool, floa
     return True, float(best["score"] or 0.0), best["evidence"]
 
 
-_JUSTIFYING_TYPES = frozenset(EvidenceType)
+_JUSTIFYING_TYPES = frozenset(
+    {
+        EvidenceType.SEMANTIC_SIMILARITY,
+        EvidenceType.SHARED_CONCEPT,
+        EvidenceType.EXPLICIT_LINK,
+    }
+)
 
 
 def _evidence_quality(evidence: list[dict[str, Any]]) -> float:

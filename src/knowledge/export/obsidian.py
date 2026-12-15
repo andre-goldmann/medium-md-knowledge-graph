@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ..storage.database import ArticleRow
 from .article_lookup import find_article
-from .loaders import load_concept_page_data, load_export_bundle, load_related_edges
+from .loaders import ExportBundle, load_concept_page_data, load_export_bundle, load_related_edges
 from .render import render_concept_page, render_related_report
 from .validation import ensure_export_paths_safe
 
@@ -24,12 +24,13 @@ def write_concept_pages(
     concepts_dir: str | Path,
     *,
     articles_dir: Path | None = None,
+    bundle: ExportBundle | None = None,
 ) -> list[Path]:
     concepts_dir = Path(concepts_dir)
     if articles_dir is not None:
         ensure_export_paths_safe(Path(articles_dir), concepts_dir)
     concepts_dir.mkdir(parents=True, exist_ok=True)
-    bundle = load_export_bundle(conn)
+    bundle = bundle or load_export_bundle(conn)
     written: list[Path] = []
     for concept_id in bundle.concept_files:
         data = load_concept_page_data(conn, concept_id)
@@ -57,12 +58,13 @@ def write_related_reports(
     top_n: int,
     *,
     articles_dir: Path | None = None,
+    bundle: ExportBundle | None = None,
 ) -> list[Path]:
     export_dir = Path(export_dir)
     if articles_dir is not None:
         ensure_export_paths_safe(Path(articles_dir), export_dir)
     export_dir.mkdir(parents=True, exist_ok=True)
-    bundle = load_export_bundle(conn)
+    bundle = bundle or load_export_bundle(conn)
     written: list[Path] = []
     for article in bundle.articles_by_id.values():
         edges = load_related_edges(conn, article.id)

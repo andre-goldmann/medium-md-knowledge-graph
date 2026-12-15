@@ -36,7 +36,7 @@ def build_article_graph(
     *,
     max_concept_degree: int,
 ) -> nx.Graph:
-    """Article graph with high-degree SHARES_CONCEPT shortcuts removed."""
+    """Article graph with generic high-degree concept shortcuts removed."""
     degrees = database.concept_article_degrees(conn)
     generic_ids = {cid for cid, degree in degrees.items() if degree > max_concept_degree}
     generic_names: set[str] = set()

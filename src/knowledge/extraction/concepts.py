@@ -3,7 +3,7 @@
 Candidates are unknown terms proposed for curation: they pass stop-word,
 punctuation, minimum length, and corpus frequency filters, and are ranked with
 TF-IDF (scikit-learn) before the top `max_candidate_noun_phrases` are stored as
-concepts with category candidate and ConceptStatus.CANDIDATE.
+concepts with category candidate and candidate status.
 
 spaCy noun chunks are used when the injected pipeline provides a dependency
 parse; otherwise a deterministic regex-based phrase extractor is used (the
@@ -19,7 +19,6 @@ from typing import Sequence
 import numpy as np
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 
-from ..storage.records import ConceptStatus
 from .normalization import normalize_label
 
 MIN_CANDIDATE_CHARS = 5
