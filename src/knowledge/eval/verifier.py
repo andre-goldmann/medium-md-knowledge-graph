@@ -55,6 +55,13 @@ class PairRelation(StrEnum):
     UNRELATED = "unrelated"
 
 
+class LinkKind(StrEnum):
+    """The two stored link kinds a relation's gate can require or forbid."""
+
+    SAME_THEME = "same_theme"
+    SHARED_CONCEPT = "shared_concept"
+
+
 # ---------------------------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------------------------
@@ -354,22 +361,31 @@ class _RelationPolicy:
     allowed).
     """
 
-    required: tuple[str, ...]
-    forbidden: tuple[str, ...]
+    required: tuple[LinkKind, ...]
+    forbidden: tuple[LinkKind, ...]
     scored_concepts: bool
 
 
-_LINK_REASON_LABELS = {"same_theme": "same-theme", "shared_concept": "shared-concept"}
+_LINK_REASON_LABELS: Mapping[LinkKind, str] = {
+    LinkKind.SAME_THEME: "same-theme",
+    LinkKind.SHARED_CONCEPT: "shared-concept",
+}
 
 _RELATION_POLICIES: Mapping[PairRelation, _RelationPolicy] = {
     PairRelation.STRONGLY_RELATED: _RelationPolicy(
-        required=("same_theme", "shared_concept"), forbidden=(), scored_concepts=True
+        required=(LinkKind.SAME_THEME, LinkKind.SHARED_CONCEPT),
+        forbidden=(),
+        scored_concepts=True,
     ),
     PairRelation.PARTIALLY_RELATED: _RelationPolicy(
-        required=("shared_concept",), forbidden=("same_theme",), scored_concepts=True
+        required=(LinkKind.SHARED_CONCEPT,),
+        forbidden=(LinkKind.SAME_THEME,),
+        scored_concepts=True,
     ),
     PairRelation.UNRELATED: _RelationPolicy(
-        required=(), forbidden=("same_theme", "shared_concept"), scored_concepts=False
+        required=(),
+        forbidden=(LinkKind.SAME_THEME, LinkKind.SHARED_CONCEPT),
+        scored_concepts=False,
     ),
 }
 
@@ -409,9 +425,9 @@ def _verify_pair(
     concept_links = _links_between(connection.shared_concept_links, pair.source, pair.target)
     similarity_links = _links_between(connection.similarity_edges, pair.source, pair.target)
     explicit_links = _links_between(connection.explicit_links, pair.source, pair.target)
-    present = {
-        "same_theme": bool(theme_links),
-        "shared_concept": bool(concept_links),
+    present: Mapping[LinkKind, bool] = {
+        LinkKind.SAME_THEME: bool(theme_links),
+        LinkKind.SHARED_CONCEPT: bool(concept_links),
     }
 
     policy = _RELATION_POLICIES[pair.relation]
