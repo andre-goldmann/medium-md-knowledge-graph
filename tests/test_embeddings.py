@@ -53,8 +53,8 @@ def test_editing_one_article_reencodes_only_its_chunks(
     target = settings.paths.articles_dir / ARTICLE_A
     original = target.read_text(encoding="utf-8")
     edited = original.replace(
-        "We deploy each service with Docker and watch the release pipeline dashboards.",
-        "We deploy each service with Docker and watch the release pipeline dashboards every morning.",
+        "Shared passage marker alpha:",
+        "Shared passage marker alpha (edited):",
     )
     assert edited != original
     target.write_text(edited, encoding="utf-8")

@@ -33,6 +33,22 @@ def fake_cli_model(monkeypatch, fake_encode):
     return model
 
 
+@pytest.fixture(autouse=True)
+def cli_injects_blank_nlp(monkeypatch, nlp, fake_encode, tokenizer):
+    """CLI tests must not require the optional en_core_web_sm download."""
+    from knowledge.graph import builder as builder_module
+
+    original = builder_module.run_pipeline
+
+    def run_pipeline(settings, **kwargs):
+        kwargs.setdefault("nlp", nlp)
+        kwargs.setdefault("encode_fn", fake_encode)
+        kwargs.setdefault("tokenizer", tokenizer)
+        return original(settings, **kwargs)
+
+    monkeypatch.setattr(cli, "run_pipeline", run_pipeline)
+
+
 def test_run_command_executes_all_stages(settings, corpus, config_file, fake_cli_model, capsys):
     assert cli.main(["--config", str(config_file), "run"]) == 0
     out = capsys.readouterr().out
