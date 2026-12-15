@@ -8,9 +8,7 @@ import pytest
 from knowledge.graph.builder import run_pipeline, scan_article_files
 from knowledge.ingestion.markdown_parser import parse_article, resolve_links
 from knowledge.storage import database
-
-ARTICLE_A = "building-event-driven-microservices.md"
-ARTICLE_B = "streaming-data-with-apache-kafka.md"
+from corpus_constants import ARTICLE_A, ARTICLE_B
 
 
 def test_scan_finds_markdown_recursively_and_ignores_hidden(settings):

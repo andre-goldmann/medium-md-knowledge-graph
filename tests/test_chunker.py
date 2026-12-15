@@ -5,7 +5,7 @@ from dataclasses import replace
 from knowledge.ingestion.chunker import Chunker, WhitespaceTokenizer
 from knowledge.ingestion.markdown_parser import Section, parse_article
 
-ARTICLE_A = "building-event-driven-microservices.md"
+from corpus_constants import ARTICLE_A
 ARTICLE_D = "long-article-for-chunking.md"
 
 

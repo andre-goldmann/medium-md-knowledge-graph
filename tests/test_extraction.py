@@ -14,8 +14,7 @@ from knowledge.extraction.normalization import normalize_label, strip_markdown
 from knowledge.graph.builder import run_pipeline
 from knowledge.settings import ExtractionSettings
 from knowledge.storage import database
-
-ARTICLE_A = "building-event-driven-microservices.md"
+from corpus_constants import ARTICLE_A
 
 
 def test_ruler_matches_names_and_aliases(nlp, alias_index):

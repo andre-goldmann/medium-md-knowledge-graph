@@ -9,13 +9,14 @@ from typing import Sequence
 
 import yaml
 
+from ..ingestion.markdown_parser import WIKI_LINK_RE as _WIKI_RE
+
 _HYPHEN_RE = re.compile(r"[-_]+")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 _FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 _IMAGE_RE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 _LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_WIKI_RE = re.compile(r"\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]")
 _REF_LINK_RE = re.compile(r"\[([^\]]+)\]\[[^\]]*\]")
 _AUTOLINK_RE = re.compile(r"<https?://[^>]+>")
 _INLINE_CODE_RE = re.compile(r"`([^`]*)`")

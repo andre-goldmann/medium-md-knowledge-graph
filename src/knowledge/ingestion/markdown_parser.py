@@ -146,9 +146,9 @@ def _children_text(children: Iterable) -> str:
     return "".join(parts)
 
 
-def extract_markdown_links(blocks: Sequence[Block]) -> list[tuple[str, str, str]]:
-    """Return (target, label, heading_path) for Markdown hyperlinks."""
-    links: list[tuple[str, str, str]] = []
+def _iter_paragraph_blocks(
+    blocks: Sequence[Block],
+) -> Iterable[tuple[str, Block]]:
     heading_path = ""
     for block in blocks:
         if block.kind == "heading":
@@ -156,6 +156,13 @@ def extract_markdown_links(blocks: Sequence[Block]) -> list[tuple[str, str, str]
             continue
         if block.kind != "paragraph":
             continue
+        yield heading_path, block
+
+
+def extract_markdown_links(blocks: Sequence[Block]) -> list[tuple[str, str, str]]:
+    """Return (target, label, heading_path) for Markdown hyperlinks."""
+    links: list[tuple[str, str, str]] = []
+    for heading_path, block in _iter_paragraph_blocks(blocks):
         for token in _MD_PARSER.parse(block.text):
             if token.type != "inline" or not token.children:
                 continue
@@ -177,13 +184,7 @@ def extract_markdown_links(blocks: Sequence[Block]) -> list[tuple[str, str, str]
 def extract_wiki_links(blocks: Sequence[Block]) -> list[tuple[str, str, str]]:
     """Return (target, label, heading_path) for Obsidian wiki-links."""
     links: list[tuple[str, str, str]] = []
-    heading_path = ""
-    for block in blocks:
-        if block.kind == "heading":
-            heading_path = block.text
-            continue
-        if block.kind != "paragraph":
-            continue
+    for heading_path, block in _iter_paragraph_blocks(blocks):
         for match in WIKI_LINK_RE.finditer(block.text):
             target = match.group(1).strip()
             label = match.group(2).strip() if match.group(2) else target

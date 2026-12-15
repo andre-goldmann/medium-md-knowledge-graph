@@ -18,8 +18,7 @@ from knowledge.settings import (
 )
 from knowledge.storage import database
 
-ARTICLE_A = "building-event-driven-microservices.md"
-ARTICLE_B = "streaming-data-with-apache-kafka.md"
+from corpus_constants import ARTICLE_A, ARTICLE_B
 
 
 @pytest.fixture

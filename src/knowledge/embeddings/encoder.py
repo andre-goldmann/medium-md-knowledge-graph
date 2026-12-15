@@ -96,9 +96,13 @@ def encode_fn_from_model(model, embeddings_settings) -> EncodeFn:
     return encode
 
 
-def build_encode_fn(embeddings_settings) -> EncodeFn:
-    """Production encoder: loads the model once, then encodes in batches."""
+def load_sentence_transformer(embeddings_settings):
+    """Load the configured sentence-transformers model (heavy import)."""
     from sentence_transformers import SentenceTransformer  # deferred: heavy import
 
-    model = SentenceTransformer(embeddings_settings.model_name, device=embeddings_settings.device)
-    return encode_fn_from_model(model, embeddings_settings)
+    return SentenceTransformer(embeddings_settings.model_name, device=embeddings_settings.device)
+
+
+def build_encode_fn(embeddings_settings) -> EncodeFn:
+    """Production encoder: loads the model once, then encodes in batches."""
+    return encode_fn_from_model(load_sentence_transformer(embeddings_settings), embeddings_settings)

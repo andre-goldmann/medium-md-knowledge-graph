@@ -31,9 +31,9 @@ DEFAULT_CONFIG = Path("config/settings.yaml")
 
 def build_model(embeddings_settings):
     """Load the sentence-transformers model (one-time download accepted)."""
-    from sentence_transformers import SentenceTransformer  # deferred: heavy import
+    from .embeddings.encoder import load_sentence_transformer
 
-    return SentenceTransformer(embeddings_settings.model_name, device=embeddings_settings.device)
+    return load_sentence_transformer(embeddings_settings)
 
 
 def main(argv: list[str] | None = None) -> int:

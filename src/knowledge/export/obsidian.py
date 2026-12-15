@@ -13,6 +13,7 @@ import sqlite3
 from pathlib import Path
 
 from ..storage.database import ArticleRow, list_articles
+from .slugs import allocate_unique_slug
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -82,13 +83,7 @@ def write_concept_pages(conn: sqlite3.Connection, concepts_dir: str | Path) -> l
     written: list[Path] = []
     used: set[str] = set()
     for row in conn.execute("SELECT * FROM concepts ORDER BY name").fetchall():
-        base = slugify(row["name"])
-        name = base
-        suffix = 2
-        while name in used:
-            name = f"{base}-{suffix}"
-            suffix += 1
-        used.add(name)
+        name = allocate_unique_slug(slugify(row["name"]), used)
         page = concepts_dir / f"{name}.md"
         page.write_text(render_concept_page(conn, row), encoding="utf-8")
         written.append(page)
@@ -186,13 +181,7 @@ def _report_filenames(articles: list[ArticleRow]) -> dict[int, str]:
             base = slugify(article.path.removesuffix(".md"))
         else:
             base = article_stem(article.path)
-        name = base
-        suffix = 2
-        while name.lower() in used:
-            name = f"{base}-{suffix}"
-            suffix += 1
-        used.add(name.lower())
-        names[article.id] = name
+        names[article.id] = allocate_unique_slug(base, used, case_insensitive=True)
     return names
 
 

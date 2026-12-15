@@ -6,7 +6,7 @@ from knowledge.embeddings.encoder import EMBEDDING_DIM, embedding_input
 from knowledge.graph.builder import run_pipeline
 from knowledge.storage import database
 
-ARTICLE_A = "building-event-driven-microservices.md"
+from corpus_constants import ARTICLE_A
 
 
 def test_embedding_input_prepends_heading_path():

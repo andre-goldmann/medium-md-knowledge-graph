@@ -419,12 +419,10 @@ def _resolve_models(settings: Settings, encode_fn, tokenizer):
     """Fill in production defaults, loading the embedding model at most once."""
     if encode_fn is not None and tokenizer is not None:
         return encode_fn, tokenizer
-    from sentence_transformers import SentenceTransformer  # deferred: heavy import
-
-    from ..embeddings.encoder import encode_fn_from_model
+    from ..embeddings.encoder import encode_fn_from_model, load_sentence_transformer
     from ..ingestion.chunker import PretrainedTokenizer
 
-    model = SentenceTransformer(settings.embeddings.model_name, device=settings.embeddings.device)
+    model = load_sentence_transformer(settings.embeddings)
     return (
         encode_fn if encode_fn is not None else encode_fn_from_model(model, settings.embeddings),
         tokenizer if tokenizer is not None else PretrainedTokenizer(model.tokenizer),

@@ -44,11 +44,7 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "articles"
 # - A carries one unmatched tag that must stay inert.
 # - A's intro is long enough to survive the min_tokens filter so the ruler
 #   also matches Event-Driven Architecture inside a chunk.
-ARTICLE_A = "building-event-driven-microservices.md"
-ARTICLE_B = "streaming-data-with-apache-kafka.md"
-ARTICLE_C = "angular-frontend-patterns.md"
-ARTICLE_D = "long-article-for-chunking.md"
-FIXTURE_ARTICLES = (ARTICLE_A, ARTICLE_B, ARTICLE_C, ARTICLE_D)
+from corpus_constants import ARTICLE_A, ARTICLE_B, ARTICLE_C, ARTICLE_D, FIXTURE_ARTICLES
 
 SHARED_PASSAGE_ALPHA = (
     "Shared passage marker alpha: consumers commit their offsets after processing every batch, "

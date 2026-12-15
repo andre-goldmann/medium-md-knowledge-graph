@@ -23,6 +23,13 @@ METHOD_MINILM_CHUNK_COSINE = "minilm_chunk_cosine"
 METHOD_RULE_AGGREGATION = "rule_based_aggregation"
 
 
+def concept_jaccard(left: set[str], right: set[str]) -> float:
+    overlap = left & right
+    if not overlap:
+        return 0.0
+    return len(overlap) / len(left | right)
+
+
 @dataclass(frozen=True)
 class LinkEvidence:
     article_id: int
@@ -144,13 +151,12 @@ def build_relationships(
             if overlap:
                 shared[(a, b)] = overlap
     for (a, b), overlap in shared.items():
-        union = concepts_by_article[a] | concepts_by_article[b]
         put(
             RelationshipRecord(
                 source_id=a,
                 target_id=b,
                 relationship_type=SHARES_CONCEPT,
-                score=len(overlap) / len(union),
+                score=concept_jaccard(concepts_by_article[a], concepts_by_article[b]),
                 evidence=_shared_evidence(overlap),
                 extraction_method=METHOD_CONCEPT_JACCARD,
             )
@@ -195,8 +201,7 @@ def build_relationships(
         overlap = shared.get((a, b)) or []
         if len(overlap) >= related_to_settings.minimum_shared_concepts:
             evidence.extend(_shared_evidence(overlap))
-            union = concepts_by_article[a] | concepts_by_article[b]
-            score = max(score, len(overlap) / len(union))
+            score = max(score, concept_jaccard(concepts_by_article[a], concepts_by_article[b]))
         article_score, matched_sections = semantic.get((a, b), (None, []))
         if (
             article_score is not None
