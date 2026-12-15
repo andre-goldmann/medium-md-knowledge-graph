@@ -114,7 +114,6 @@ def metrics_to_json(metrics: EvalMetrics) -> str:
             "precision": metrics.precision,
             "recall": metrics.recall,
             "evidence_quality": metrics.evidence_quality,
-            "pairs_evaluated": metrics.pairs_evaluated,
         },
         indent=2,
     )
