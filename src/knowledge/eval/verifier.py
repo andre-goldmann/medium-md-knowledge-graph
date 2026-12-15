@@ -356,14 +356,14 @@ def _concept_key(name: str, index: Mapping[str, str]) -> str:
 class _RelationPolicy:
     """Which stored links a pair's relation requires and forbids.
 
-    ``scored_concepts`` marks relations whose listed shared concepts must
-    every be named by the shared-concept link (extra concepts are always
-    allowed).
+    ``scores_listed_concepts`` marks relations whose listed shared concepts
+    must every be named by the shared-concept link (extra concepts are
+    always allowed).
     """
 
     required: tuple[LinkKind, ...]
     forbidden: tuple[LinkKind, ...]
-    scored_concepts: bool
+    scores_listed_concepts: bool
 
     def failure_reasons(self, presence: Mapping[LinkKind, bool]) -> tuple[str, ...]:
         """Reason strings this relation records against a presence map: one
@@ -395,17 +395,17 @@ _RELATION_POLICIES: Mapping[PairRelation, _RelationPolicy] = {
     PairRelation.STRONGLY_RELATED: _RelationPolicy(
         required=(LinkKind.SAME_THEME, LinkKind.SHARED_CONCEPT),
         forbidden=(),
-        scored_concepts=True,
+        scores_listed_concepts=True,
     ),
     PairRelation.PARTIALLY_RELATED: _RelationPolicy(
         required=(LinkKind.SHARED_CONCEPT,),
         forbidden=(LinkKind.SAME_THEME,),
-        scored_concepts=True,
+        scores_listed_concepts=True,
     ),
     PairRelation.UNRELATED: _RelationPolicy(
         required=(),
         forbidden=(LinkKind.SAME_THEME, LinkKind.SHARED_CONCEPT),
-        scored_concepts=False,
+        scores_listed_concepts=False,
     ),
 }
 
@@ -453,7 +453,7 @@ def _verify_pair(
     policy = _RELATION_POLICIES[pair.relation]
     reasons.extend(policy.failure_reasons(present))
 
-    if policy.scored_concepts:
+    if policy.scores_listed_concepts:
         stored_keys = {
             _concept_key(name, concept_index)
             for link in concept_links
