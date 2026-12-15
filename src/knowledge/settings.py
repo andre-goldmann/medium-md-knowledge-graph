@@ -77,6 +77,11 @@ class TraversalSettings:
 
 
 @dataclass(frozen=True)
+class FeaturesSettings:
+    phase4_agent_tools: bool = True
+
+
+@dataclass(frozen=True)
 class Settings:
     paths: PathsSettings = PathsSettings()
     chunking: ChunkingSettings = ChunkingSettings()
@@ -86,6 +91,7 @@ class Settings:
     export: ExportSettings = ExportSettings()
     pipeline: PipelineSettings = PipelineSettings()
     traversal: TraversalSettings = TraversalSettings()
+    features: FeaturesSettings = FeaturesSettings()
 
 
 def _build(cls: type, raw: Any):
@@ -153,5 +159,6 @@ def load_settings(config_path: str | Path) -> Settings:
         export=_build(ExportSettings, raw.get("export")),
         pipeline=_build(PipelineSettings, raw.get("pipeline")),
         traversal=_build(TraversalSettings, raw.get("traversal")),
+        features=_build(FeaturesSettings, raw.get("features")),
     )
 

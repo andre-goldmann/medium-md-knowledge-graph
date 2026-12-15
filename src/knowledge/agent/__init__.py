@@ -1,0 +1,1 @@
+"""Phase 4 agent tool surface (deterministic, evidence-returning)."""

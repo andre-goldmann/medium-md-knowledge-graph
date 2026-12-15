@@ -1,0 +1,11 @@
+# Labeled article pairs for the Phase 4 evaluation harness (fixture-scale).
+pairs:
+  - source_path: building-event-driven-microservices.md
+    target_path: streaming-data-with-apache-kafka.md
+    label: strongly_related
+  - source_path: building-event-driven-microservices.md
+    target_path: angular-frontend-patterns.md
+    label: partially_related
+  - source_path: streaming-data-with-apache-kafka.md
+    target_path: angular-frontend-patterns.md
+    label: unrelated

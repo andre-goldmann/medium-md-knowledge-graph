@@ -234,3 +234,12 @@ def run_pipeline_fn():
     from knowledge.graph.builder import run_pipeline
 
     return run_pipeline
+
+
+@pytest.fixture
+def populated(settings, corpus, nlp, fake_encode, tokenizer):
+    """Settings after a full pipeline run over the synthetic corpus."""
+    from knowledge.graph.builder import run_pipeline
+
+    run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    return settings

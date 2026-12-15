@@ -54,6 +54,19 @@ def main(argv: list[str] | None = None) -> int:
 
     subparsers.add_parser("export", help="Regenerate concept pages and related-article reports")
 
+    search_parser = subparsers.add_parser("search", help="FTS search across articles, chunks, and concepts")
+    search_parser.add_argument("query", help="Search query")
+    search_parser.add_argument("--limit", type=int, default=10, help="Max hits per category")
+
+    eval_parser = subparsers.add_parser(
+        "eval", help="Evaluate relationship quality on labeled article pairs"
+    )
+    eval_parser.add_argument(
+        "--pairs",
+        default="tests/fixtures/labeled_pairs.yaml",
+        help="YAML file with labeled article pairs",
+    )
+
     args = parser.parse_args(argv)
     settings = load_settings(args.config)
 
@@ -64,6 +77,10 @@ def main(argv: list[str] | None = None) -> int:
             return _report(settings, args.article)
         if args.command == "export":
             return _export(settings)
+        if args.command == "search":
+            return _search(settings, args.query, limit=args.limit)
+        if args.command == "eval":
+            return _eval(settings, args.pairs)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -117,6 +134,37 @@ def _report(settings, article_query: str) -> int:
         print(render_related_report(conn, article, settings.export.related_top_n), end="")
     finally:
         conn.close()
+    return 0
+
+
+def _search(settings, query: str, *, limit: int) -> int:
+    import json
+
+    from .graph.traversal import search_entry_point
+
+    _require_database(settings)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        results = search_entry_point(conn, query, limit_per_kind=limit)
+    finally:
+        conn.close()
+    print(json.dumps(results, indent=2))
+    return 0
+
+
+def _eval(settings, pairs_path: str) -> int:
+    from pathlib import Path
+
+    from .eval.harness import evaluate_pairs, load_labeled_pairs, metrics_to_json
+
+    _require_database(settings)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        pairs = load_labeled_pairs(Path(pairs_path))
+        metrics = evaluate_pairs(conn, pairs)
+    finally:
+        conn.close()
+    print(metrics_to_json(metrics))
     return 0
 
 

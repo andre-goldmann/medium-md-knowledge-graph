@@ -206,6 +206,206 @@ def populate_fts(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _fts_query_term(query: str) -> str:
+    """Quote a user query for FTS5 MATCH (basic token OR chain)."""
+    tokens = [part for part in query.strip().split() if part]
+    if not tokens:
+        return '""'
+    return " OR ".join(f'"{token.replace(chr(34), "")}"' for token in tokens)
+
+
+def search_articles_fts(
+    conn: sqlite3.Connection, query: str, *, limit: int = 20
+) -> list[dict[str, Any]]:
+    term = _fts_query_term(query)
+    rows = conn.execute(
+        """
+        SELECT a.id, a.path, a.title, bm25(articles_fts) AS rank
+        FROM articles_fts
+        JOIN articles a ON a.id = articles_fts.rowid
+        WHERE articles_fts MATCH ?
+        ORDER BY rank
+        LIMIT ?
+        """,
+        (term, limit),
+    ).fetchall()
+    return [
+        {"id": int(row["id"]), "path": row["path"], "title": row["title"], "rank": row["rank"]}
+        for row in rows
+    ]
+
+
+def search_chunks_fts(
+    conn: sqlite3.Connection, query: str, *, limit: int = 20
+) -> list[dict[str, Any]]:
+    term = _fts_query_term(query)
+    rows = conn.execute(
+        """
+        SELECT c.id, c.article_id, a.path AS article_path, c.heading_path, c.text,
+               bm25(chunks_fts) AS rank
+        FROM chunks_fts
+        JOIN chunks c ON c.id = chunks_fts.rowid
+        JOIN articles a ON a.id = c.article_id
+        WHERE chunks_fts MATCH ?
+        ORDER BY rank
+        LIMIT ?
+        """,
+        (term, limit),
+    ).fetchall()
+    return [
+        {
+            "chunk_id": int(row["id"]),
+            "article_id": int(row["article_id"]),
+            "article_path": row["article_path"],
+            "heading_path": row["heading_path"],
+            "text": row["text"],
+            "rank": row["rank"],
+        }
+        for row in rows
+    ]
+
+
+def search_concepts_fts(
+    conn: sqlite3.Connection, query: str, *, limit: int = 20
+) -> list[dict[str, Any]]:
+    term = _fts_query_term(query)
+    rows = conn.execute(
+        """
+        SELECT c.id, c.name, c.category, c.status, bm25(concepts_fts) AS rank
+        FROM concepts_fts
+        JOIN concepts c ON c.id = concepts_fts.rowid
+        WHERE concepts_fts MATCH ?
+        ORDER BY rank
+        LIMIT ?
+        """,
+        (term, limit),
+    ).fetchall()
+    return [
+        {
+            "id": int(row["id"]),
+            "name": row["name"],
+            "category": row["category"],
+            "status": row["status"],
+            "rank": row["rank"],
+        }
+        for row in rows
+    ]
+
+
+def fts_search_all(
+    conn: sqlite3.Connection, query: str, *, limit_per_kind: int = 10
+) -> dict[str, list[dict[str, Any]]]:
+    """Entry-point search across articles, chunks, and concepts."""
+    return {
+        "articles": search_articles_fts(conn, query, limit=limit_per_kind),
+        "chunks": search_chunks_fts(conn, query, limit=limit_per_kind),
+        "concepts": search_concepts_fts(conn, query, limit=limit_per_kind),
+    }
+
+
+def list_chunks_for_article(conn: sqlite3.Connection, article_id: int) -> list[ChunkRow]:
+    rows = conn.execute(
+        """
+        SELECT id, article_id, position, heading_path, text, token_count
+        FROM chunks WHERE article_id = ? ORDER BY position
+        """,
+        (article_id,),
+    ).fetchall()
+    return [
+        ChunkRow(
+            id=int(row["id"]),
+            article_id=int(row["article_id"]),
+            position=int(row["position"]),
+            heading_path=row["heading_path"],
+            text=row["text"],
+            token_count=int(row["token_count"]),
+        )
+        for row in rows
+    ]
+
+
+def concept_article_degrees(conn: sqlite3.Connection) -> dict[int, int]:
+    """Approved concept mention degree: distinct articles per concept."""
+    rows = conn.execute(
+        """
+        SELECT concept_id, COUNT(DISTINCT article_id) AS degree
+        FROM (
+            SELECT cc.concept_id, ch.article_id
+            FROM chunk_concepts cc
+            JOIN chunks ch ON ch.id = cc.chunk_id
+            JOIN concepts c ON c.id = cc.concept_id
+            WHERE c.status = 'approved'
+            UNION
+            SELECT ac.concept_id, ac.article_id
+            FROM article_concepts ac
+            JOIN concepts c ON c.id = ac.concept_id
+            WHERE c.status = 'approved'
+        )
+        GROUP BY concept_id
+        """
+    ).fetchall()
+    return {int(row["concept_id"]): int(row["degree"]) for row in rows}
+
+
+def relationships_between(
+    conn: sqlite3.Connection, source_id: int, target_id: int
+) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT * FROM article_relationships
+        WHERE source_id = ? AND target_id = ?
+        ORDER BY score DESC
+        """,
+        (source_id, target_id),
+    ).fetchall()
+    rows += conn.execute(
+        """
+        SELECT * FROM article_relationships
+        WHERE source_id = ? AND target_id = ?
+        ORDER BY score DESC
+        """,
+        (target_id, source_id),
+    ).fetchall()
+    return [
+        {
+            "source_id": int(row["source_id"]),
+            "target_id": int(row["target_id"]),
+            "relationship_type": row["relationship_type"],
+            "score": row["score"],
+            "evidence": json.loads(row["evidence"]),
+            "extraction_method": row["extraction_method"],
+            "processing_version": row["processing_version"],
+        }
+        for row in rows
+    ]
+
+
+def related_articles(
+    conn: sqlite3.Connection, article_id: int, *, limit: int = 20
+) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT ar.*, a.path AS target_path, a.title AS target_title
+        FROM article_relationships ar
+        JOIN articles a ON a.id = ar.target_id
+        WHERE ar.source_id = ? AND ar.relationship_type = 'RELATED_TO'
+        ORDER BY ar.score DESC, a.path
+        LIMIT ?
+        """,
+        (article_id, limit),
+    ).fetchall()
+    return [
+        {
+            "target_id": int(row["target_id"]),
+            "target_path": row["target_path"],
+            "target_title": row["target_title"],
+            "score": row["score"],
+            "evidence": json.loads(row["evidence"]),
+        }
+        for row in rows
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Articles
 # ---------------------------------------------------------------------------
