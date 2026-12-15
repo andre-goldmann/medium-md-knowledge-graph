@@ -1,6 +1,7 @@
 """Stages 1-2: ingestion, incremental detection, and explicit edge parsing."""
 
 import hashlib
+import json
 
 import pytest
 
@@ -127,6 +128,36 @@ def test_processing_state_tracks_sha256(settings, corpus, nlp, fake_encode, toke
     assert set(state) == set(corpus)
     for rel_path, text in corpus.items():
         assert state[rel_path] == hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def test_processing_state_records_stages_through_export(
+    settings, corpus, nlp, fake_encode, tokenizer
+):
+    run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        rows = conn.execute("SELECT path, stages_completed FROM processing_state").fetchall()
+    finally:
+        conn.close()
+    expected = ["1", "2", "3", "4", "5", "6", "7"]
+    for row in rows:
+        assert json.loads(row["stages_completed"]) == expected
+
+
+def test_processing_state_omits_export_stage_when_disabled(
+    settings, corpus, nlp, fake_encode, tokenizer
+):
+    run_pipeline(
+        settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer, run_export=False
+    )
+    conn = database.connect(settings.paths.database_path)
+    try:
+        rows = conn.execute("SELECT stages_completed FROM processing_state").fetchall()
+    finally:
+        conn.close()
+    expected = ["1", "2", "3", "4", "5", "6"]
+    for row in rows:
+        assert json.loads(row["stages_completed"]) == expected
 
 
 def test_links_stored_with_provenance(settings, corpus, nlp, fake_encode, tokenizer):

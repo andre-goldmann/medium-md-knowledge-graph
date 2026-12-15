@@ -787,3 +787,47 @@ def record_processing_state(
         ),
     )
     conn.commit()
+
+
+def append_processing_stages(
+    conn: sqlite3.Connection,
+    paths: Sequence[str],
+    stages: Sequence[str],
+    content_hashes: dict[str, str],
+    model_version: str,
+    processing_version: str,
+) -> None:
+    """Merge global pipeline stages (5–7) into per-article processing_state."""
+    state = load_processing_state(conn)
+    for path in paths:
+        prior = state.get(path, {})
+        completed = list(prior.get("stages_completed", []))
+        for stage in stages:
+            if stage not in completed:
+                completed.append(stage)
+        completed.sort(key=int)
+        content_hash = content_hashes.get(path, prior.get("content_hash", ""))
+        conn.execute(
+            """
+            INSERT INTO processing_state (
+                path, content_hash, stages_completed, schema_version,
+                model_version, processing_version, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(path) DO UPDATE SET
+                content_hash = excluded.content_hash,
+                stages_completed = excluded.stages_completed,
+                schema_version = excluded.schema_version,
+                model_version = excluded.model_version,
+                processing_version = excluded.processing_version,
+                updated_at = excluded.updated_at
+            """,
+            (
+                path,
+                content_hash,
+                json.dumps(completed),
+                SCHEMA_VERSION,
+                model_version,
+                processing_version,
+                utc_now(),
+            ),
+        )

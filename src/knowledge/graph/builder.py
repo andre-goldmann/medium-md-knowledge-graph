@@ -346,7 +346,17 @@ def run_pipeline(
         stats.relationships = len(records)
 
         database.populate_fts(conn)
-        conn.commit()
+
+        # Stages 5–6 finished for the full corpus; record on every current article.
+        corpus_paths = sorted(hashes.keys())
+        database.append_processing_stages(
+            conn,
+            corpus_paths,
+            ["5", "6"],
+            hashes,
+            model_version,
+            processing_version,
+        )
 
         # Stage 7: Obsidian concept pages and ranked related-article reports.
         if run_export:
@@ -356,6 +366,16 @@ def run_pipeline(
             stats.reports = len(
                 write_related_reports(conn, export_related_dir(settings), settings.export.related_top_n)
             )
+            database.append_processing_stages(
+                conn,
+                corpus_paths,
+                ["7"],
+                hashes,
+                model_version,
+                processing_version,
+            )
+
+        conn.commit()
     finally:
         conn.close()
     return stats
