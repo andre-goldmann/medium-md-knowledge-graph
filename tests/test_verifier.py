@@ -27,6 +27,7 @@ from knowledge.eval.verifier import (
 ARTICLE_A = "building-event-driven-microservices.md"
 ARTICLE_B = "streaming-data-with-apache-kafka.md"
 ARTICLE_C = "angular-frontend-patterns.md"
+ARTICLE_D = "long-article-for-chunking.md"
 ARTICLE_MISSING = "never-ingested.md"
 
 ALIASES = {"Kafka": "Apache Kafka", "Postgres": "PostgreSQL"}
@@ -299,6 +300,13 @@ class TestAnswerFaithfulness:
         assert "answer faithfulness: NOT RUN" in text
         assert "answer faithfulness: PASS" not in text
 
+    def test_an_empty_answer_suite_passes_vacuously_and_shows_the_zero_count(self):
+        report = verify(answer_faithfulness=answer_input(()))
+        result = report.answer_faithfulness
+        assert result is not None
+        assert result.passed
+        assert "answer faithfulness: PASS (0/0 cases)" in format_report(report)
+
 
 class TestConnectionValidity:
     def _strong_pair_setup(self, concepts: tuple[str, ...] = ("Apache Kafka", "Docker")):
@@ -523,20 +531,53 @@ class TestConnectionValidity:
         assert result.passed
         assert result.similarity_edges_by_relation["unrelated"] == 1
 
+    def test_similarity_edges_are_counted_per_stored_edge(self):
+        pairs = (pair(),)
+        report = verify(
+            connection_validity=connection_input(
+                pairs,
+                similarity=(stored_link(), stored_link(source=ARTICLE_B, target=ARTICLE_A)),
+            )
+        )
+        result = report.connection_validity
+        assert result is not None
+        assert result.similarity_edges_by_relation["strongly_related"] == 2
+
+    def test_similarity_edges_between_non_benchmark_articles_are_not_counted(self):
+        pairs = (pair(),)
+        report = verify(
+            connection_validity=connection_input(
+                pairs, similarity=(stored_link(source=ARTICLE_B, target=ARTICLE_C),)
+            )
+        )
+        result = report.connection_validity
+        assert result is not None
+        assert result.similarity_edges_by_relation["strongly_related"] == 0
+
     def test_similarity_edges_are_counted_by_relation_including_hard_negatives(self):
         pairs = (
-            pair(),
-            pair(relation=PairRelation.PARTIALLY_RELATED),
-            pair(relation=PairRelation.UNRELATED, shared_concepts=()),
-            pair(relation=PairRelation.UNRELATED, shared_concepts=(), hard_negative=True),
+            pair(source=ARTICLE_A, target=ARTICLE_B),
+            pair(source=ARTICLE_A, target=ARTICLE_C, relation=PairRelation.PARTIALLY_RELATED),
+            pair(source=ARTICLE_A, target=ARTICLE_D, relation=PairRelation.UNRELATED, shared_concepts=()),
+            pair(
+                source=ARTICLE_B,
+                target=ARTICLE_C,
+                relation=PairRelation.UNRELATED,
+                shared_concepts=(),
+                hard_negative=True,
+            ),
         )
         similarity = (
-            stored_link(),
-            stored_link(),
-            stored_link(),
-            stored_link(),
+            stored_link(source=ARTICLE_A, target=ARTICLE_B),
+            stored_link(source=ARTICLE_A, target=ARTICLE_C),
+            stored_link(source=ARTICLE_A, target=ARTICLE_D),
+            stored_link(source=ARTICLE_B, target=ARTICLE_C),
         )
-        report = verify(connection_validity=connection_input(pairs, similarity=similarity))
+        report = verify(
+            connection_validity=connection_input(
+                pairs, articles=(ARTICLE_A, ARTICLE_B, ARTICLE_C, ARTICLE_D), similarity=similarity
+            )
+        )
         result = report.connection_validity
         assert result is not None
         assert result.similarity_edges_by_relation == {
@@ -622,6 +663,13 @@ class TestConnectionValidity:
         )
         assert report.connection_validity is not None
         assert report.connection_validity.passed
+
+    def test_an_empty_pair_suite_passes_vacuously_and_shows_the_zero_count(self):
+        report = verify(connection_validity=connection_input(()))
+        result = report.connection_validity
+        assert result is not None
+        assert result.passed
+        assert "connection validity: PASS (0/0 pairs)" in format_report(report)
 
 
 class TestReport:

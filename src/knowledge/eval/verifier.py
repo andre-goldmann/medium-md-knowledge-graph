@@ -32,6 +32,7 @@ Gate summary:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Mapping
@@ -181,7 +182,11 @@ class AnswerCaseResult:
 
 @dataclass(frozen=True)
 class AnswerFaithfulnessResult:
-    """Answer-faithfulness suite result. Any failed case fails the suite."""
+    """Answer-faithfulness suite result. Any failed case fails the suite.
+
+    A supplied input with zero cases passes vacuously (nothing failed); the
+    report renders the zero count so an empty run stays visible.
+    """
 
     cases: tuple[AnswerCaseResult, ...]
 
@@ -215,7 +220,11 @@ class PairResult:
 
 @dataclass(frozen=True)
 class ConnectionValidityResult:
-    """Connection-validity suite result plus its report-only tallies."""
+    """Connection-validity suite result plus its report-only tallies.
+
+    A supplied input with zero pairs passes vacuously (nothing failed); the
+    report renders the zero count so an empty run stays visible.
+    """
 
     pairs: tuple[PairResult, ...]
     hard_negatives_with_forbidden_link: int = 0
@@ -337,14 +346,44 @@ def _concept_key(name: str, index: Mapping[str, str]) -> str:
 
 
 @dataclass(frozen=True)
+class _RelationPolicy:
+    """Which stored links a pair's relation requires and forbids.
+
+    ``scored_concepts`` marks relations whose listed shared concepts must
+    every be named by the shared-concept link (extra concepts are always
+    allowed).
+    """
+
+    required: tuple[str, ...]
+    forbidden: tuple[str, ...]
+    scored_concepts: bool
+
+
+_LINK_REASON_LABELS = {"same_theme": "same-theme", "shared_concept": "shared-concept"}
+
+_RELATION_POLICIES: Mapping[PairRelation, _RelationPolicy] = {
+    PairRelation.STRONGLY_RELATED: _RelationPolicy(
+        required=("same_theme", "shared_concept"), forbidden=(), scored_concepts=True
+    ),
+    PairRelation.PARTIALLY_RELATED: _RelationPolicy(
+        required=("shared_concept",), forbidden=("same_theme",), scored_concepts=True
+    ),
+    PairRelation.UNRELATED: _RelationPolicy(
+        required=(), forbidden=("same_theme", "shared_concept"), scored_concepts=False
+    ),
+}
+
+
+@dataclass(frozen=True)
 class _PairOutcome:
-    """Internal per-pair verdict plus the link presence the tallies need."""
+    """Internal per-pair verdict plus what the report tallies need."""
 
     result: PairResult
-    has_same_theme: bool
-    has_shared_concept: bool
-    has_similarity_edge: bool
-    has_explicit_link: bool
+    hard_negative: bool
+    relation: PairRelation
+    has_forbidden_link: bool
+    similarity_edge_count: int
+    explicit_link_count: int
 
 
 def _verify_pair(
@@ -359,36 +398,31 @@ def _verify_pair(
         reasons.append("article not ingested: " + ", ".join(missing))
         return _PairOutcome(
             result=PairResult(pair=pair, passed=False, reasons=tuple(reasons)),
-            has_same_theme=False,
-            has_shared_concept=False,
-            has_similarity_edge=False,
-            has_explicit_link=False,
+            hard_negative=pair.hard_negative,
+            relation=pair.relation,
+            has_forbidden_link=False,
+            similarity_edge_count=0,
+            explicit_link_count=0,
         )
 
     theme_links = _links_between(connection.same_theme_links, pair.source, pair.target)
     concept_links = _links_between(connection.shared_concept_links, pair.source, pair.target)
     similarity_links = _links_between(connection.similarity_edges, pair.source, pair.target)
     explicit_links = _links_between(connection.explicit_links, pair.source, pair.target)
-    has_theme = bool(theme_links)
-    has_concept_link = bool(concept_links)
+    present = {
+        "same_theme": bool(theme_links),
+        "shared_concept": bool(concept_links),
+    }
 
-    if pair.relation is PairRelation.STRONGLY_RELATED:
-        if not has_theme:
-            reasons.append("missing same-theme link")
-        if not has_concept_link:
-            reasons.append("missing shared-concept link")
-    elif pair.relation is PairRelation.PARTIALLY_RELATED:
-        if has_theme:
-            reasons.append("forbidden same-theme link on a partially related pair")
-        if not has_concept_link:
-            reasons.append("missing shared-concept link")
-    else:
-        if has_theme:
-            reasons.append("forbidden same-theme link on an unrelated pair")
-        if has_concept_link:
-            reasons.append("forbidden shared-concept link on an unrelated pair")
+    policy = _RELATION_POLICIES[pair.relation]
+    for kind in policy.required:
+        if not present[kind]:
+            reasons.append(f"missing {_LINK_REASON_LABELS[kind]} link")
+    for kind in policy.forbidden:
+        if present[kind]:
+            reasons.append(f"forbidden {_LINK_REASON_LABELS[kind]} link")
 
-    if pair.relation is not PairRelation.UNRELATED:
+    if policy.scored_concepts:
         stored_keys = {
             _concept_key(name, concept_index)
             for link in concept_links
@@ -408,10 +442,11 @@ def _verify_pair(
     )
     return _PairOutcome(
         result=result,
-        has_same_theme=has_theme,
-        has_shared_concept=has_concept_link,
-        has_similarity_edge=bool(similarity_links),
-        has_explicit_link=bool(explicit_links),
+        hard_negative=pair.hard_negative,
+        relation=pair.relation,
+        has_forbidden_link=any(present[kind] for kind in policy.forbidden),
+        similarity_edge_count=len(similarity_links),
+        explicit_link_count=len(explicit_links),
     )
 
 
@@ -425,16 +460,6 @@ def _quote_hits(pair: LabeledPair, links: list[StoredLink]) -> tuple[str, ...]:
     )
 
 
-def _has_forbidden_link(outcome: _PairOutcome) -> bool:
-    """Whether the pair's stored links include one its relation forbids."""
-    relation = outcome.result.pair.relation
-    if relation is PairRelation.UNRELATED:
-        return outcome.has_same_theme or outcome.has_shared_concept
-    if relation is PairRelation.PARTIALLY_RELATED:
-        return outcome.has_same_theme
-    return False
-
-
 def _verify_connection_validity(
     connection: ConnectionValidityInput,
 ) -> ConnectionValidityResult:
@@ -444,15 +469,13 @@ def _verify_connection_validity(
     )
 
     similarity_by_relation = _count_links_by_relation(
-        outcomes, lambda outcome: outcome.has_similarity_edge
+        outcomes, lambda outcome: outcome.similarity_edge_count
     )
     explicit_by_relation = _count_links_by_relation(
-        outcomes, lambda outcome: outcome.has_explicit_link
+        outcomes, lambda outcome: outcome.explicit_link_count
     )
     hard_negatives_with_forbidden_link = sum(
-        1
-        for outcome in outcomes
-        if outcome.result.pair.hard_negative and _has_forbidden_link(outcome)
+        1 for outcome in outcomes if outcome.hard_negative and outcome.has_forbidden_link
     )
 
     return ConnectionValidityResult(
@@ -464,12 +487,15 @@ def _verify_connection_validity(
 
 
 def _count_links_by_relation(
-    outcomes: tuple[_PairOutcome, ...], has_link
+    outcomes: tuple[_PairOutcome, ...],
+    link_count: Callable[[_PairOutcome], int],
 ) -> dict[str, int]:
+    """Count stored links by the relation of the pair they connect. Each
+    stored edge counts once; edges between articles no benchmark pair lists
+    have no relation and are left out."""
     counts = {relation.value: 0 for relation in PairRelation}
     for outcome in outcomes:
-        if has_link(outcome):
-            counts[outcome.result.pair.relation.value] += 1
+        counts[outcome.relation.value] += link_count(outcome)
     return counts
 
 
