@@ -268,7 +268,8 @@ def run_pipeline(
 
         # Cross-run refresh: a link stored unresolved before its target article
         # existed re-resolves against the current article set, and a link
-        # pointing at a removed article un-resolves, without reprocessing the
+        # pointing at a removed article un-resolves (and re-points when a new
+        # article appears at the same path), without reprocessing the
         # linking article.
         if to_process or stats.removed:
             database.refresh_article_link_resolutions(conn, articles_by_path)

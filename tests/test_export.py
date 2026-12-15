@@ -7,6 +7,7 @@ import pytest
 from knowledge.export.obsidian import (
     find_article,
     render_related_report,
+    write_concept_pages,
     write_related_reports,
 )
 from knowledge.graph.builder import export_related_dir, run_pipeline
@@ -116,3 +117,48 @@ def test_article_without_relations_renders_placeholder(populated):
         conn.close()
     assert "# Related articles: Notes on Scaling Web Platforms" in report
     assert "No related articles found." in report
+
+
+def test_reports_do_not_collide_on_same_stem(settings, corpus, nlp, fake_encode, tokenizer):
+    nested = settings.paths.articles_dir / "nested"
+    nested.mkdir()
+    (nested / ARTICLE_A).write_text(
+        "---\ntitle: Nested Twin\n---\n\nSame basename, different directory.\n",
+        encoding="utf-8",
+    )
+    run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+
+    out_dir = export_related_dir(settings)
+    top_report = out_dir / f"{ARTICLE_A[:-3]}.md"
+    nested_report = out_dir / "nested-building-event-driven-microservices.md"
+    assert top_report.exists()
+    assert nested_report.exists()
+    assert (
+        "# Related articles: Building Event-Driven Microservices"
+        in top_report.read_text(encoding="utf-8")
+    )
+    assert "# Related articles: Nested Twin" in nested_report.read_text(encoding="utf-8")
+
+    # An ambiguous stem resolves to no arbitrary article; the relative path
+    # and a unique stem still do.
+    conn = database.connect(settings.paths.database_path)
+    try:
+        assert find_article(conn, ARTICLE_A[:-3]) is None
+        assert find_article(conn, ARTICLE_B[:-3]) is not None
+        assert find_article(conn, f"nested/{ARTICLE_A}") is not None
+    finally:
+        conn.close()
+
+
+def test_concept_pages_do_not_collide_on_slug(tmp_path):
+    conn = database.connect(":memory:")
+    try:
+        database.initialize_schema(conn)
+        database.upsert_concept(conn, "C++", "technology", "approved")
+        database.upsert_concept(conn, "C", "technology", "approved")
+        written = write_concept_pages(conn, tmp_path)
+    finally:
+        conn.close()
+    names = sorted(page.name for page in written)
+    assert names == ["c-2.md", "c.md"]
+    assert len(set(names)) == len(names) == 2

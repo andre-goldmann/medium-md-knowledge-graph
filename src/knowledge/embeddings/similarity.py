@@ -48,17 +48,15 @@ def compute_article_pair_matches(
     if len(chunk_meta) < 2:
         return []
     vectors = np.asarray(matrix, dtype=np.float32)
-    sims = vectors @ vectors.T
 
     pair_matches: dict[tuple[int, int], list[ChunkMatch]] = {}
-    n = len(chunk_meta)
-    for i in range(n):
-        for j in range(i + 1, n):
-            a, b = chunk_meta[i], chunk_meta[j]
+    # Row-wise scoring keeps memory at one score vector per chunk row instead
+    # of materializing the full n by n similarity matrix.
+    for i, a in enumerate(chunk_meta[:-1]):
+        scores = vectors[i + 1 :] @ vectors[i]
+        for offset in np.nonzero(scores >= threshold)[0]:
+            b = chunk_meta[i + 1 + int(offset)]
             if a.article_id == b.article_id:
-                continue
-            score = float(sims[i, j])
-            if score < threshold:
                 continue
             first, second = (a, b) if a.chunk_id < b.chunk_id else (b, a)
             key = (first.article_id, second.article_id)
@@ -66,7 +64,7 @@ def compute_article_pair_matches(
                 ChunkMatch(
                     source_chunk_id=first.chunk_id,
                     target_chunk_id=second.chunk_id,
-                    score=score,
+                    score=float(scores[offset]),
                     source_heading_path=first.heading_path,
                     target_heading_path=second.heading_path,
                 )

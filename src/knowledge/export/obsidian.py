@@ -72,13 +72,24 @@ def render_concept_page(conn: sqlite3.Connection, concept_row: sqlite3.Row) -> s
 
 
 def write_concept_pages(conn: sqlite3.Connection, concepts_dir: str | Path) -> list[Path]:
-    """Write one Obsidian concept page per concept, returning written paths."""
+    """Write one Obsidian concept page per concept, returning written paths.
+
+    Distinct concept names that slugify identically (e.g. "C" and "C++") get
+    a numeric suffix so one page can never overwrite another.
+    """
     concepts_dir = Path(concepts_dir)
     concepts_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    rows = conn.execute("SELECT * FROM concepts ORDER BY name").fetchall()
-    for row in rows:
-        page = concepts_dir / f"{slugify(row['name'])}.md"
+    used: set[str] = set()
+    for row in conn.execute("SELECT * FROM concepts ORDER BY name").fetchall():
+        base = slugify(row["name"])
+        name = base
+        suffix = 2
+        while name in used:
+            name = f"{base}-{suffix}"
+            suffix += 1
+        used.add(name)
+        page = concepts_dir / f"{name}.md"
         page.write_text(render_concept_page(conn, row), encoding="utf-8")
         written.append(page)
     return written
@@ -156,20 +167,55 @@ def render_related_report(conn: sqlite3.Connection, article: ArticleRow, top_n: 
     return "\n".join(lines)
 
 
+def _report_filenames(articles: list[ArticleRow]) -> dict[int, str]:
+    """One distinct report filename (without extension) per article.
+
+    Articles sharing a bare stem across subdirectories are named by the
+    slugified relative path instead, so two reports can never overwrite
+    each other; a residual slug clash gets a numeric suffix.
+    """
+    stem_counts: dict[str, int] = {}
+    for article in articles:
+        stem = article_stem(article.path).lower()
+        stem_counts[stem] = stem_counts.get(stem, 0) + 1
+
+    names: dict[int, str] = {}
+    used: set[str] = set()
+    for article in articles:
+        if stem_counts[article_stem(article.path).lower()] > 1:
+            base = slugify(article.path.removesuffix(".md"))
+        else:
+            base = article_stem(article.path)
+        name = base
+        suffix = 2
+        while name.lower() in used:
+            name = f"{base}-{suffix}"
+            suffix += 1
+        used.add(name.lower())
+        names[article.id] = name
+    return names
+
+
 def write_related_reports(conn: sqlite3.Connection, export_dir: str | Path, top_n: int) -> list[Path]:
     """Write export/related/<article-slug>.md for every article."""
     export_dir = Path(export_dir)
     export_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    for article in list_articles(conn):
-        page = export_dir / f"{article_stem(article.path)}.md"
+    articles = list_articles(conn)
+    filenames = _report_filenames(articles)
+    for article in articles:
+        page = export_dir / f"{filenames[article.id]}.md"
         page.write_text(render_related_report(conn, article, top_n), encoding="utf-8")
         written.append(page)
     return written
 
 
 def find_article(conn: sqlite3.Connection, query: str) -> ArticleRow | None:
-    """Locate an article by id, relative path, file stem, or exact title."""
+    """Locate an article by id, relative path, unique file stem, or exact title.
+
+    A stem matching several articles resolves to none of them: the caller is
+    sent to the relative path or the exact title instead of an arbitrary pick.
+    """
     articles = list_articles(conn)
     stripped = query.strip()
     if stripped.isdigit():
@@ -181,9 +227,9 @@ def find_article(conn: sqlite3.Connection, query: str) -> ArticleRow | None:
     for article in articles:
         if article.path.lower() == lowered:
             return article
-    for article in articles:
-        if article_stem(article.path).lower() == lowered:
-            return article
+    stem_matches = [a for a in articles if article_stem(a.path).lower() == lowered]
+    if len(stem_matches) == 1:
+        return stem_matches[0]
     for article in articles:
         if article.title and article.title.lower() == lowered:
             return article

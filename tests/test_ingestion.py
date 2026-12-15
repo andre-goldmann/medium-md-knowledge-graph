@@ -9,6 +9,7 @@ from knowledge.ingestion.markdown_parser import parse_article, resolve_links
 from knowledge.storage import database
 
 ARTICLE_A = "building-event-driven-microservices.md"
+ARTICLE_B = "streaming-data-with-apache-kafka.md"
 
 
 def test_scan_finds_markdown_recursively_and_ignores_hidden(settings):
@@ -249,3 +250,58 @@ def test_link_to_later_article_resolves_without_reprocessing(
         conn.close()
     assert links and all(row["resolved"] == 1 and row["target_article_id"] for row in links)
     assert (ARTICLE_A, "ghost-note.md") in {(row["source_path"], row["target_path"]) for row in edges}
+
+
+def test_link_repoints_after_target_removed_and_readded(
+    settings, corpus, nlp, fake_encode, tokenizer
+):
+    run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+
+    # Removing the target article leaves the stored link un-resolved (the FK
+    # nulls the id and the refresh sweep clears the flag) without
+    # reprocessing the linking article.
+    (settings.paths.articles_dir / ARTICLE_B).unlink()
+    removed = run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    assert removed.removed == 1
+    conn = database.connect(settings.paths.database_path)
+    try:
+        unresolved = conn.execute(
+            "SELECT resolved, target_article_id FROM article_links"
+            " WHERE target_article_path = ?",
+            (ARTICLE_B,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert unresolved and all(
+        row["resolved"] == 0 and row["target_article_id"] is None for row in unresolved
+    )
+
+    # A different article re-added at the same path is a new row: the refresh
+    # sweep repairs the stale link and the edge re-points at the new id.
+    (settings.paths.articles_dir / ARTICLE_B).write_text(
+        "---\ntitle: Reborn at the Same Path\n---\n\nA different article now lives here.\n",
+        encoding="utf-8",
+    )
+    readded = run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    assert readded.processed == 1
+    conn = database.connect(settings.paths.database_path)
+    try:
+        new_id = conn.execute(
+            "SELECT id FROM articles WHERE path = ?", (ARTICLE_B,)
+        ).fetchone()["id"]
+        links = conn.execute(
+            "SELECT resolved, target_article_id FROM article_links"
+            " WHERE target_article_path = ?",
+            (ARTICLE_B,),
+        ).fetchall()
+        edges = conn.execute(
+            "SELECT target_id FROM article_relationships"
+            " WHERE relationship_type = 'LINKS_TO' AND target_id = ?",
+            (new_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert links and all(
+        row["resolved"] == 1 and row["target_article_id"] == new_id for row in links
+    )
+    assert edges

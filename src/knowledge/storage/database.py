@@ -545,10 +545,11 @@ def refresh_article_link_resolutions(
     conn: sqlite3.Connection,
     path_to_id: dict[str, int],
 ) -> int:
-    """Un-resolve stored article_links whose target path no longer exists.
+    """Un-resolve stored article_links whose target path no longer exists, and
+    repair rows whose target path exists again but whose resolved id was nulled
+    by the FK's ON DELETE SET NULL when the target article was removed.
 
-    A link recorded against a target article that was removed loses its
-    resolved/target_article_id state; rows already matching stay untouched.
+    Rows already matching stay untouched.
     """
     stored_paths = {
         row["target_article_path"]
@@ -561,6 +562,16 @@ def refresh_article_link_resolutions(
     for path in sorted(stored_paths):
         target_id = path_to_id.get(path)
         if target_id is not None:
+            cursor = conn.execute(
+                """
+                UPDATE article_links
+                SET resolved = 1, target_article_id = ?
+                WHERE target_article_path = ?
+                  AND (target_article_id IS NULL OR target_article_id != ?)
+                """,
+                (target_id, path, target_id),
+            )
+            updated += cursor.rowcount
             continue
         cursor = conn.execute(
             """
