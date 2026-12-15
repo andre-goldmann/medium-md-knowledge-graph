@@ -6,6 +6,7 @@ import json
 import sqlite3
 from typing import Any, Iterable, Sequence
 
+from .records import ConceptStatus, ExtractionMethod
 from .schema_core import SCHEMA_VERSION, ArticleRow, ChunkRow, utc_now
 
 # ---------------------------------------------------------------------------
@@ -15,7 +16,7 @@ def upsert_concept(
     conn: sqlite3.Connection,
     name: str,
     category: str,
-    status: str,
+    status: ConceptStatus | str,
     aliases: Sequence[str] = (),
 ) -> int:
     """Insert a concept without clobbering an existing approved entry."""
@@ -48,7 +49,9 @@ def ensure_vocabulary(conn: sqlite3.Connection, vocabulary: Iterable[Any]) -> di
     """Store the controlled vocabulary as approved concepts with aliases."""
     ids: dict[str, int] = {}
     for spec in vocabulary:
-        ids[spec.name] = upsert_concept(conn, spec.name, spec.category, "approved", spec.aliases)
+        ids[spec.name] = upsert_concept(
+            conn, spec.name, spec.category, ConceptStatus.APPROVED, spec.aliases
+        )
     return ids
 
 
@@ -57,7 +60,7 @@ def add_chunk_mention(
     chunk_id: int,
     concept_id: int,
     frequency: int,
-    method: str,
+    method: ExtractionMethod | str,
     processing_version: str,
 ) -> None:
     conn.execute(
@@ -76,7 +79,7 @@ def add_article_mention(
     conn: sqlite3.Connection,
     article_id: int,
     concept_id: int,
-    method: str,
+    method: ExtractionMethod | str,
     processing_version: str,
 ) -> None:
     conn.execute(
@@ -92,7 +95,7 @@ def add_article_mention(
 def replace_article_mentions(
     conn: sqlite3.Connection,
     article_id: int,
-    mentions: Iterable[tuple[int, str]],
+    mentions: Iterable[tuple[int, ExtractionMethod | str]],
     processing_version: str,
 ) -> None:
     """Reset and store the article-level mentions (e.g. frontmatter tags)."""

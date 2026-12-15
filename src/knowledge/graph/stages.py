@@ -16,7 +16,13 @@ from ..ingestion.chunker import Chunker
 from ..ingestion.markdown_parser import resolve_internal_target, resolve_links
 from ..settings import Settings
 from ..storage import database
-from ..storage.records import ChunkRecord, ExtractionMethod, LinkRecord
+from ..storage.records import (
+    ChunkRecord,
+    ConceptStatus,
+    ExtractionMethod,
+    LinkRecord,
+    PER_ARTICLE_INGEST_STAGES,
+)
 from .run_stats import RunStats
 
 
@@ -111,7 +117,7 @@ def stage_process_article(
     ):
         for name, frequency in mentions.ruler.items():
             concept_id = database.upsert_concept(
-                conn, name, _category_of(name, vocabulary), "approved"
+                conn, name, _category_of(name, vocabulary), ConceptStatus.APPROVED
             )
             database.add_chunk_mention(
                 conn, chunk.id, concept_id, frequency, ENTITY_RULER_METHOD, processing_version
@@ -164,9 +170,12 @@ def stage_process_article(
             tag_mentions.append(
                 (
                     database.upsert_concept(
-                        conn, canonical, _category_of(canonical, vocabulary), "approved"
+                        conn,
+                        canonical,
+                        _category_of(canonical, vocabulary),
+                        ConceptStatus.APPROVED,
                     ),
-                    "frontmatter_tag",
+                    ExtractionMethod.FRONTMATTER_TAG,
                 )
             )
     database.replace_article_mentions(conn, article_id, tag_mentions, processing_version)
@@ -194,7 +203,7 @@ def stage_process_article(
         conn,
         rel_path,
         hashes[rel_path],
-        ["1", "2", "3", "4"],
+        list(PER_ARTICLE_INGEST_STAGES),
         model_version,
         processing_version,
     )

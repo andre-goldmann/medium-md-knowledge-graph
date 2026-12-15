@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..storage.database import ArticleRow
-from .slugs import article_stem, colliding_article_stems, slugify
+from .slugs import allocate_unique_slug, article_stem, colliding_article_stems, slugify
 
 
 def article_wiki_targets(articles: list[ArticleRow]) -> dict[int, str]:

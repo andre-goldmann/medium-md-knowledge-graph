@@ -11,6 +11,7 @@ from ..ingestion.chunker import Chunker
 from ..ingestion.markdown_parser import parse_article
 from ..settings import Settings
 from ..storage import database
+from ..storage.records import EMBEDDING_STAGES, EXPORT_STAGES, RELATIONSHIP_STAGES
 from .run_stats import RunStats
 from . import stages
 
@@ -136,13 +137,18 @@ def run_pipeline(
 
         corpus_paths = sorted(hashes.keys())
         database.append_processing_stages(
-            conn, corpus_paths, ["5", "6"], hashes, model_version, processing_version
+            conn,
+            corpus_paths,
+            [*EMBEDDING_STAGES, *RELATIONSHIP_STAGES],
+            hashes,
+            model_version,
+            processing_version,
         )
 
         stages.stage_export(conn, settings, run_export, stats)
         if run_export:
             database.append_processing_stages(
-                conn, corpus_paths, ["7"], hashes, model_version, processing_version
+                conn, corpus_paths, list(EXPORT_STAGES), hashes, model_version, processing_version
             )
 
         conn.commit()

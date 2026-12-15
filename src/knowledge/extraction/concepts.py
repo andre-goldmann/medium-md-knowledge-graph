@@ -19,6 +19,7 @@ from typing import Sequence
 import numpy as np
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 
+from ..storage.records import ConceptStatus, ExtractionMethod
 from .normalization import normalize_label
 
 MIN_CANDIDATE_CHARS = 5
@@ -31,8 +32,8 @@ _WORD_RE = re.compile(r"[A-Za-z][A-Za-z\-']*")
 STOP_WORDS = frozenset(ENGLISH_STOP_WORDS)
 
 CANDIDATE_CATEGORY = "candidate"
-CANDIDATE_STATUS = "candidate"
-CANDIDATE_METHOD = "noun_phrase_tfidf"
+CANDIDATE_STATUS = ConceptStatus.CANDIDATE
+CANDIDATE_METHOD = ExtractionMethod.NOUN_PHRASE
 
 
 @dataclass(frozen=True)

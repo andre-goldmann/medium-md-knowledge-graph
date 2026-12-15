@@ -13,11 +13,12 @@ from typing import Protocol, Sequence
 
 import spacy
 
+from ..storage.records import ExtractionMethod
 from .normalization import ConceptSpec, normalize_label
 
 CONCEPT_LABEL = "CONCEPT"
-ENTITY_RULER_METHOD = "spacy_entity_ruler"
-SPACY_NER_METHOD = "spacy_ner"
+ENTITY_RULER_METHOD = ExtractionMethod.ENTITY_RULER
+SPACY_NER_METHOD = ExtractionMethod.SPACY_NER
 
 # spaCy labels we keep as named-entity mentions (others are discarded explicitly).
 NER_ACCEPTED_LABELS = frozenset(
