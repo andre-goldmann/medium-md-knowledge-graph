@@ -197,10 +197,11 @@ Example serialized edge:
 - **Path search:** Load graph into NetworkX and run bounded shortest-path / BFS traversal (max **3–4 hops**).
 - **Shortcut mitigation:** Exclude or down-weight overly generic high-degree concept nodes so paths remain meaningful.
 
-### 7.2 Deferred Agent Tool Contract (Phase 4+)
-Once the graph is validated, an optional approved cloud LLM may query the graph exclusively through deterministic, evidence-returning tools:
-- `search_articles(query)`
-- `search_concepts(query)`
+### 7.2 Phase 4 CLI and Agent Tool Contract
+The CLI exposes the same evidence the agent layer uses (see `knowledge search` and `knowledge eval` in section 9). When `features.phase4_agent_tools` is enabled, an optional approved cloud LLM may query the graph exclusively through deterministic, evidence-returning helpers in `agent/tools.py`:
+- `resolve_article_id(query)` — map an article path, stem, or title to `articles.id` (same resolution rules as `knowledge report`).
+- `full_text_search(query, limit_per_kind)` — FTS5 across articles, chunks, and concepts (`graph/traversal.search_entry_point`).
+- `search_articles(query)` / `search_concepts(query)` — filtered views of FTS results.
 - `find_related_articles(article_id)`
 - `find_path(source_id, target_id)`
 - `get_article_sections(article_id)`
@@ -216,7 +217,7 @@ Every answer must cite machine-checkable chunk/edge evidence and refuse unsuppor
 Defines the controlled concept vocabulary, categories, and aliases used by `EntityRuler` and normalization.
 
 ### `config/settings.yaml`
-Defines paths (`articles`, `concepts`, `data/knowledge.db`, `data/embeddings.npy`), chunking under `chunking` (`target_tokens`, `overlap_tokens`, `max_tokens`; aliases `chunk_size` and `chunk_overlap` are accepted), embedding model (`sentence-transformers/all-MiniLM-L6-v2`, `device: cpu`, `batch_size`), spaCy model (`en_core_web_sm`), relationship rule thresholds (initial values subject to calibration), and traversal limits (`traversal.max_hops`, `traversal.max_concept_degree`).
+Defines paths (`articles`, `concepts`, `data/knowledge.db`, `data/embeddings.npy`), chunking under `chunking` (`target_tokens`, `overlap_tokens`, `max_tokens`; aliases `chunk_size` and `chunk_overlap` are accepted), embedding model (`sentence-transformers/all-MiniLM-L6-v2`, `device: cpu`, `batch_size`), spaCy model (`en_core_web_sm`), relationship rule thresholds (see section 11 for benchmark-backed defaults), traversal limits (`traversal.max_hops`, `traversal.max_concept_degree`), and feature flags such as `features.phase4_agent_tools`.
 
 ---
 
@@ -227,7 +228,12 @@ The first milestone delivers a local CLI (`knowledge`) that reads a Markdown dir
 2. A ranked, evidence-backed related-article report for each article (`knowledge report`, plus `export/related/*.md` from `knowledge run` / `knowledge export`).
 3. Obsidian-compatible concept pages (`concepts/*.md`) with numeric suffixes when slug collisions occur, without modifying source articles.
 
-CLI commands: `knowledge run` (full pipeline), `knowledge report <article>`, and `knowledge export` (regenerate exports from the database).
+CLI commands:
+- `knowledge run` — full pipeline stages 1–7; writes `data/knowledge.db`, `data/embeddings.npy`, `concepts/*.md`, and related-article reports.
+- `knowledge report <article>` — print one ranked, evidence-cited related-article report from the existing database (article query: id, path, stem, or exact title).
+- `knowledge export` — regenerate concept pages and related reports from the database without re-running embeddings or relationship discovery.
+- `knowledge search <query>` — read-only FTS5 search across articles, chunks, and concepts; prints JSON grouped by kind (`--limit` per category, default 10).
+- `knowledge eval [--pairs path]` — score stored `RELATED_TO` edges against labeled pairs (precision, recall, evidence quality); default pairs file `tests/fixtures/labeled_pairs.yaml`.
 
 ---
 
