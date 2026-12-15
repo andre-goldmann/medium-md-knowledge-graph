@@ -4,12 +4,13 @@ import dataclasses
 
 import pytest
 
+from knowledge.export.loaders import load_export_bundle, load_related_edges
 from knowledge.export.obsidian import (
     find_article,
-    render_related_report_for_article,
     write_concept_pages,
     write_related_reports,
 )
+from knowledge.export.render import render_related_report
 from knowledge.graph.builder import export_related_dir, run_pipeline
 from knowledge.settings import (
     RelatedToSettings,
@@ -20,6 +21,12 @@ from knowledge.storage import database
 from knowledge.storage.records import ConceptStatus, ExtractionMethod
 
 from corpus_constants import ARTICLE_A, ARTICLE_B
+
+
+def _report_text(conn, article, top_n: int) -> str:
+    bundle = load_export_bundle(conn)
+    edges = load_related_edges(conn, article.id)
+    return render_related_report(article, edges, top_n, bundle=bundle)
 
 
 @pytest.fixture
@@ -75,7 +82,7 @@ def test_report_cites_similar_passages(settings, corpus, nlp, fake_encode, token
     conn = database.connect(eager.paths.database_path)
     try:
         article = find_article(conn, ARTICLE_A)
-        report = render_related_report_for_article(conn, article, 10)
+        report = _report_text(conn, article, 10)
     finally:
         conn.close()
     assert "## Similar passages" in report
@@ -112,7 +119,7 @@ def test_article_without_relations_renders_placeholder(populated):
     conn = database.connect(populated.paths.database_path)
     try:
         article = find_article(conn, "long-article-for-chunking")
-        report = render_related_report_for_article(conn, article, 10)
+        report = _report_text(conn, article, 10)
     finally:
         conn.close()
     assert "# Related articles: Notes on Scaling Web Platforms" in report
@@ -206,7 +213,7 @@ def test_related_report_links_colliding_concept_pages(tmp_path):
         )
         conn.commit()
         source_row = database.get_article_by_path(conn, "src.md")
-        report = render_related_report_for_article(conn, source_row, 5)
+        report = _report_text(conn, source_row, 5)
     finally:
         conn.close()
     assert "[[c-2|C++]]" in report

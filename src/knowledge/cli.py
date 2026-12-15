@@ -17,9 +17,9 @@ from pathlib import Path
 
 from .export.article_lookup import find_article
 from .export.loaders import load_export_bundle, load_related_edges
-from .export.obsidian import write_concept_pages, write_related_reports
+from .export.obsidian import write_export
 from .export.render import render_related_report
-from .graph.builder import export_related_dir, run_pipeline
+from .graph.builder import run_pipeline
 from .ingestion.chunker import PretrainedTokenizer
 from .settings import load_settings
 from .storage import database
@@ -175,20 +175,7 @@ def _export(settings) -> int:
     _require_database(settings)
     conn = database.connect(settings.paths.database_path)
     try:
-        from .export.loaders import load_export_bundle
-
-        articles_dir = settings.paths.articles_dir
-        bundle = load_export_bundle(conn)
-        concept_pages = write_concept_pages(
-            conn, settings.paths.concepts_dir, articles_dir=articles_dir, bundle=bundle
-        )
-        reports = write_related_reports(
-            conn,
-            export_related_dir(settings),
-            settings.export.related_top_n,
-            articles_dir=articles_dir,
-            bundle=bundle,
-        )
+        concept_pages, reports = write_export(conn, settings)
     finally:
         conn.close()
     print(

@@ -5,18 +5,49 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from ..storage.database import ArticleRow
+from ..settings import Settings
 from .article_lookup import find_article
 from .loaders import ExportBundle, load_concept_page_data, load_export_bundle, load_related_edges
 from .render import render_concept_page, render_related_report
 from .validation import ensure_export_paths_safe
 
 __all__ = [
+    "export_related_dir",
     "find_article",
-    "render_related_report_for_article",
     "write_concept_pages",
+    "write_export",
     "write_related_reports",
 ]
+
+
+def export_related_dir(settings: Settings) -> Path:
+    """The related-article report directory: export/related next to concepts/."""
+    return Path(settings.paths.concepts_dir).parent / "export" / "related"
+
+
+def write_export(
+    conn: sqlite3.Connection, settings: Settings
+) -> tuple[list[Path], list[Path]]:
+    """Load one bundle and write concept pages plus related-article reports."""
+    articles_dir = Path(settings.paths.articles_dir)
+    bundle = load_export_bundle(conn)
+    concept_pages = write_concept_pages(
+        conn, settings.paths.concepts_dir, articles_dir=articles_dir, bundle=bundle
+    )
+    reports = write_related_reports(
+        conn,
+        export_related_dir(settings),
+        settings.export.related_top_n,
+        articles_dir=articles_dir,
+        bundle=bundle,
+    )
+    return concept_pages, reports
+
+
+def _loaded_bundle(conn: sqlite3.Connection, bundle: ExportBundle | None) -> ExportBundle:
+    if bundle is None:
+        return load_export_bundle(conn)
+    return bundle
 
 
 def write_concept_pages(
@@ -30,7 +61,7 @@ def write_concept_pages(
     if articles_dir is not None:
         ensure_export_paths_safe(Path(articles_dir), concepts_dir)
     concepts_dir.mkdir(parents=True, exist_ok=True)
-    bundle = bundle or load_export_bundle(conn)
+    bundle = _loaded_bundle(conn, bundle)
     written: list[Path] = []
     for concept_id in bundle.concept_files:
         data = load_concept_page_data(conn, concept_id)
@@ -41,15 +72,6 @@ def write_concept_pages(
         )
         written.append(page)
     return written
-
-
-def render_related_report_for_article(
-    conn: sqlite3.Connection, article: ArticleRow, top_n: int
-) -> str:
-    """Load export rows then render (tests and convenience callers)."""
-    bundle = load_export_bundle(conn)
-    edges = load_related_edges(conn, article.id)
-    return render_related_report(article, edges, top_n, bundle=bundle)
 
 
 def write_related_reports(
@@ -64,7 +86,7 @@ def write_related_reports(
     if articles_dir is not None:
         ensure_export_paths_safe(Path(articles_dir), export_dir)
     export_dir.mkdir(parents=True, exist_ok=True)
-    bundle = bundle or load_export_bundle(conn)
+    bundle = _loaded_bundle(conn, bundle)
     written: list[Path] = []
     for article in bundle.articles_by_id.values():
         edges = load_related_edges(conn, article.id)

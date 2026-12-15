@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path
 from typing import Callable
 
+from ..export.obsidian import export_related_dir
 from ..extraction.normalization import build_alias_index, load_vocabulary
 from ..ingestion.chunker import Chunker
 from ..ingestion.markdown_parser import parse_article
@@ -155,11 +156,6 @@ def run_pipeline(
     finally:
         conn.close()
     return stats
-
-
-def export_related_dir(settings: Settings) -> Path:
-    """The related-article report directory: export/related next to concepts/."""
-    return settings.paths.concepts_dir.parent / "export" / "related"
 
 
 def _get_nlp(settings: Settings, vocabulary, nlp):

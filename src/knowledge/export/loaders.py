@@ -45,13 +45,13 @@ class ExportBundle:
 
 def load_export_bundle(conn: sqlite3.Connection) -> ExportBundle:
     articles = list_articles(conn)
-    article_targets, report_filenames = article_path_export_maps(articles)
+    names = article_path_export_maps(articles)
     concept_rows = conn.execute("SELECT * FROM concepts ORDER BY name").fetchall()
     concept_files = concept_filename_map(concept_rows)
     concept_slug_by_name = {row["name"]: concept_files[int(row["id"])] for row in concept_rows}
     return ExportBundle(
-        article_targets=article_targets,
-        report_filenames=report_filenames,
+        article_targets=names.wiki_targets,
+        report_filenames=names.report_basenames,
         concept_slug_by_name=concept_slug_by_name,
         concept_files=concept_files,
         articles_by_id={article.id: article for article in articles},

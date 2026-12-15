@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
@@ -51,36 +50,11 @@ def build_article_graph(
     for row in database.list_articles(conn):
         graph.add_node(row.id, path=row.path, title=row.title, kind="article")
 
-    relationships = list(database.list_relationships(conn))
-    pair_shared: dict[tuple[int, int], list[str]] = {}
-    pair_has_link: set[tuple[int, int]] = set()
-    for rel in relationships:
-        key = _canonical_article_pair(rel["source_id"], rel["target_id"])
-        if rel["relationship_type"] == SHARES_CONCEPT:
-            names = _shared_concept_names(rel["evidence"])
-            if names:
-                pair_shared[key] = names
-        elif rel["relationship_type"] == EXPLICIT_LINK:
-            pair_has_link.add(key)
-
-    for rel in relationships:
+    for rel in database.list_relationships(conn):
         if rel["relationship_type"] not in TRAVERSAL_EDGE_TYPES:
             continue
-        evidence = rel["evidence"]
-        key = _canonical_article_pair(rel["source_id"], rel["target_id"])
-        if rel["relationship_type"] == SHARES_CONCEPT and _only_generic_shared_concepts(
-            evidence, generic_names
-        ):
-            continue
-        if rel["relationship_type"] == RELATED_TO and _related_to_only_generic(
-            evidence, generic_names
-        ):
-            continue
-        if rel["relationship_type"] == SEMANTICALLY_SIMILAR and _semantic_similar_only_generic_concept(
-            pair_shared.get(key, []),
-            generic_names,
-            key in pair_has_link,
-        ):
+        shortcut = _GENERIC_SHORTCUT_FILTERS.get(rel["relationship_type"])
+        if shortcut is not None and shortcut(rel["evidence"], generic_names):
             continue
         source = rel["source_id"]
         target = rel["target_id"]
@@ -92,10 +66,6 @@ def build_article_graph(
             weight=1.0,
         )
     return graph
-
-
-def _canonical_article_pair(left: int, right: int) -> tuple[int, int]:
-    return (left, right) if left < right else (right, left)
 
 
 def _shared_concept_names(evidence: list[dict[str, Any]]) -> list[str]:
@@ -128,20 +98,15 @@ def _related_to_only_generic(evidence: list[dict[str, Any]], generic_names: set[
     )
     if has_other:
         return False
-    return _only_generic_shared_concepts(evidence, generic_names) and bool(
-        _shared_concept_names(evidence)
-    )
+    return _only_generic_shared_concepts(evidence, generic_names)
 
 
-def _semantic_similar_only_generic_concept(
-    shared_names: list[str],
-    generic_names: set[str],
-    has_explicit_link: bool,
-) -> bool:
-    """Drop SEMANTICALLY_SIMILAR when generic shared concepts are the only link reason."""
-    if has_explicit_link or not generic_names or not shared_names:
-        return False
-    return all(name in generic_names for name in shared_names)
+# Concept-node shortcuts only. SEMANTICALLY_SIMILAR stays: §7.1 down-weights
+# generic concept nodes, and stage 6 keeps the semantic channel independent.
+_GENERIC_SHORTCUT_FILTERS = {
+    SHARES_CONCEPT: _only_generic_shared_concepts,
+    RELATED_TO: _related_to_only_generic,
+}
 
 
 def find_path(
