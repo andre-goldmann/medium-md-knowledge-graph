@@ -58,15 +58,19 @@ def compute_article_pair_matches(
             b = chunk_meta[i + 1 + int(offset)]
             if a.article_id == b.article_id:
                 continue
-            first, second = (a, b) if a.chunk_id < b.chunk_id else (b, a)
-            key = (first.article_id, second.article_id)
+            lo_id, hi_id = sorted((a.article_id, b.article_id))
+            key = (lo_id, hi_id)
+            if a.article_id <= b.article_id:
+                source, target = a, b
+            else:
+                source, target = b, a
             pair_matches.setdefault(key, []).append(
                 ChunkMatch(
-                    source_chunk_id=first.chunk_id,
-                    target_chunk_id=second.chunk_id,
+                    source_chunk_id=source.chunk_id,
+                    target_chunk_id=target.chunk_id,
                     score=float(scores[offset]),
-                    source_heading_path=first.heading_path,
-                    target_heading_path=second.heading_path,
+                    source_heading_path=source.heading_path,
+                    target_heading_path=target.heading_path,
                 )
             )
 

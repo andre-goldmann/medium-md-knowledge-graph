@@ -63,6 +63,27 @@ def test_chunk_matches_top_k_mean():
     assert all(p.article_a_id < p.article_b_id for p in top2.values())
 
 
+def test_chunk_matches_aggregate_interleaved_chunk_ids():
+    """One unordered article pair must not split when chunk ids interleave."""
+    unit = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    matrix = np.stack([unit, unit, unit, unit])
+    meta = [
+        ChunkMeta(1, 1, "Art1 > A"),
+        ChunkMeta(2, 2, "Art2 > A"),
+        ChunkMeta(3, 1, "Art1 > B"),
+        ChunkMeta(4, 2, "Art2 > B"),
+    ]
+    pairs = compute_article_pair_matches(matrix, meta, top_k=3, threshold=0.5)
+    assert len(pairs) == 1
+    pair = pairs[0]
+    assert (pair.article_a_id, pair.article_b_id) == (1, 2)
+    assert pair.article_score == pytest.approx(1.0)
+    assert len(pair.matches) == 3
+    for match in pair.matches:
+        assert match.source_heading_path.startswith("Art1")
+        assert match.target_heading_path.startswith("Art2")
+
+
 def test_chunk_matches_respect_threshold():
     matrix = np.array([[1.0, 0.0], [0.71, 0.71]], dtype=np.float32)
     meta = [ChunkMeta(1, 1, "A > X"), ChunkMeta(2, 2, "B > X")]
