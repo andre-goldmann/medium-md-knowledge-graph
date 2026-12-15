@@ -126,7 +126,9 @@ Example serialized edge:
 - `concepts` — canonical concept names, category, status (`approved` | `candidate`).
 - `concept_aliases` — alias-to-concept mapping for deterministic normalization.
 - `chunk_concepts` — `(chunk_id, concept_id, frequency, method)` mentions with provenance.
+- `article_concepts` — article-level concept mentions (e.g. frontmatter tags matching the vocabulary).
 - `article_links` — explicit Markdown hyperlinks, wiki-links, tags, and external references parsed from source files.
+- `embedding_cache` — content-hash keyed reuse of chunk embedding vectors per model version.
 - `chunk_similarities` — top-k chunk-to-chunk semantic similarity pairs with scores and model version.
 - `article_relationships` — derived article-level edges (`RELATED_TO`, `SEMANTICALLY_SIMILAR`, `SHARES_CONCEPT`, `LINKS_TO`) with score, JSON evidence payload, method, and processing version.
 - `processing_state` — per-article pipeline stage checkpoints, content hash, and schema/model versions for incremental runs.
@@ -143,15 +145,18 @@ Example serialized edge:
 ## 6. Seven-Stage Processing Pipeline
 
 ### Stage 1: Ingestion & Incremental Detection (`ingestion/markdown_parser.py`)
-- Recursively scan `articles/` for `*.md` files.
+- Recursively scan `articles/` for `*.md` files, skipping hidden path segments.
+- Remove database rows for articles no longer present on disk during incremental runs.
 - Compute SHA-256 hash per file and compare against `processing_state`.
 - Skip unchanged files unless `--force` or a new `processing_version` is active.
 - Parse YAML frontmatter (title, author, source URL, publication date, tags) and Markdown AST (headings, paragraphs, links, fenced code blocks).
 - Never modify source files in `articles/`.
 
 ### Stage 2: Explicit Edge Parsing (`ingestion/markdown_parser.py`)
-- Extract internal Markdown links, Obsidian `[[wiki-links]]`, external Medium/reference URLs, and frontmatter tags.
-- Resolve internal references to target articles where possible and store as `LINKS_TO` edges in `article_links`.
+- Extract internal Markdown links (including reference-style definitions), Obsidian `[[wiki-links]]` from prose only, external Medium/reference URLs, and frontmatter tags.
+- Resolve internal references relative to the linking article's directory where applicable; URL-decode percent-encoded paths.
+- Store resolved internal links in `article_links`; vocabulary-matched frontmatter tags also create article-level `article_concepts` mentions.
+- Re-resolve stored internal links on later runs when target articles are added or removed, without reprocessing the source file.
 
 ### Stage 3: Markdown-Aware Chunking (`ingestion/chunker.py`)
 - Split Markdown first by heading hierarchy (`#`, `##`, `###`, `####`), preserving full heading path metadata (`Title > Section > Subsection > Subsubsection`).
@@ -219,8 +224,10 @@ Defines paths (`articles`, `concepts`, `data/knowledge.db`, `data/embeddings.npy
 
 The first milestone delivers a local CLI (`knowledge`) that reads a Markdown directory and produces:
 1. A populated SQLite knowledge graph (`data/knowledge.db`) and embedding store (`data/embeddings.npy`).
-2. A ranked, evidence-backed related-article report for each article.
-3. Obsidian-compatible concept pages (`concepts/*.md`) and explainable wiki-link exports without modifying source articles.
+2. A ranked, evidence-backed related-article report for each article (`knowledge report`, plus `export/related/*.md` from `knowledge run` / `knowledge export`).
+3. Obsidian-compatible concept pages (`concepts/*.md`) with numeric suffixes when slug collisions occur, without modifying source articles.
+
+CLI commands: `knowledge run` (full pipeline), `knowledge report <article>`, and `knowledge export` (regenerate exports from the database).
 
 ---
 
