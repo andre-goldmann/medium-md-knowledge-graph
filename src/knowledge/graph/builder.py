@@ -25,7 +25,7 @@ from ..extraction.normalization import (
 )
 from ..graph.relationships import LinkEvidence, build_relationships
 from ..ingestion.chunker import Chunker
-from ..ingestion.markdown_parser import parse_article, resolve_links
+from ..ingestion.markdown_parser import parse_article, resolve_internal_target, resolve_links
 from ..settings import Settings
 from ..storage import database
 
@@ -265,6 +265,21 @@ def run_pipeline(
                 processing_version,
             )
             stats.processed += 1
+
+        # Cross-run refresh: a link stored unresolved before its target article
+        # existed re-resolves against the current article set, and a link
+        # pointing at a removed article un-resolves, without reprocessing the
+        # linking article.
+        if to_process or stats.removed:
+            database.refresh_article_link_resolutions(conn, articles_by_path)
+            resolutions = []
+            for row in database.unresolved_internal_links(conn):
+                target_path = resolve_internal_target(row["target"], all_paths)
+                if target_path:
+                    resolutions.append(
+                        (row["id"], articles_by_path[target_path], target_path)
+                    )
+            database.resolve_article_links(conn, resolutions)
 
         stats.concepts_stored = int(
             conn.execute("SELECT COUNT(*) AS n FROM concepts").fetchone()["n"]

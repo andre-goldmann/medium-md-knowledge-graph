@@ -541,6 +541,70 @@ def resolved_internal_links(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def refresh_article_link_resolutions(
+    conn: sqlite3.Connection,
+    path_to_id: dict[str, int],
+) -> int:
+    """Un-resolve stored article_links whose target path no longer exists.
+
+    A link recorded against a target article that was removed loses its
+    resolved/target_article_id state; rows already matching stay untouched.
+    """
+    stored_paths = {
+        row["target_article_path"]
+        for row in conn.execute(
+            "SELECT DISTINCT target_article_path FROM article_links"
+            " WHERE target_article_path IS NOT NULL"
+        )
+    }
+    updated = 0
+    for path in sorted(stored_paths):
+        target_id = path_to_id.get(path)
+        if target_id is not None:
+            continue
+        cursor = conn.execute(
+            """
+            UPDATE article_links
+            SET resolved = 0, target_article_id = NULL
+            WHERE target_article_path = ? AND NOT (resolved = 0 AND target_article_id IS NULL)
+            """,
+            (path,),
+        )
+        updated += cursor.rowcount
+    conn.commit()
+    return updated
+
+
+def unresolved_internal_links(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Internal reference rows stored unresolved (target article absent then)."""
+    return conn.execute(
+        """
+        SELECT id, target FROM article_links
+        WHERE resolved = 0 AND link_type IN ('markdown_link', 'wiki_link')
+        ORDER BY id
+        """
+    ).fetchall()
+
+
+def resolve_article_links(
+    conn: sqlite3.Connection,
+    resolutions: Sequence[tuple[int, int, str]],
+) -> int:
+    """Apply (link_id, target_article_id, target_article_path) re-resolutions."""
+    if not resolutions:
+        return 0
+    cursor = conn.executemany(
+        """
+        UPDATE article_links
+        SET resolved = 1, target_article_id = ?, target_article_path = ?
+        WHERE id = ?
+        """,
+        [(article_id, path, link_id) for link_id, article_id, path in resolutions],
+    )
+    conn.commit()
+    return cursor.rowcount
+
+
 # ---------------------------------------------------------------------------
 # Similarities and relationships (stage 6)
 # ---------------------------------------------------------------------------

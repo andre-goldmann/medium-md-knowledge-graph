@@ -208,3 +208,44 @@ def test_hidden_parts_are_ignored(tmp_path, path, expected):
     target.write_text("x", encoding="utf-8")
     found = [p.relative_to(tmp_path).as_posix() for p in scan_article_files(tmp_path)]
     assert (path in found) is expected
+
+
+def test_link_to_later_article_resolves_without_reprocessing(
+    settings, corpus, nlp, fake_encode, tokenizer
+):
+    first = run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    assert first.processed == 4
+    conn = database.connect(settings.paths.database_path)
+    try:
+        ghost = conn.execute(
+            "SELECT resolved, target_article_id FROM article_links"
+            " WHERE target_article_path IS NULL AND target = 'ghost-note.md'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert ghost and all(row["resolved"] == 0 for row in ghost)  # stored unresolved
+
+    (settings.paths.articles_dir / "ghost-note.md").write_text(
+        "---\ntitle: Ghost Note\n---\n\nA later article that an earlier one already referenced.\n",
+        encoding="utf-8",
+    )
+    second = run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    assert second.processed == 1  # only the new article; the linking one is unchanged
+
+    conn = database.connect(settings.paths.database_path)
+    try:
+        links = conn.execute(
+            "SELECT resolved, target_article_id, article_id FROM article_links"
+            " WHERE target_article_path = 'ghost-note.md'"
+        ).fetchall()
+        edges = conn.execute(
+            "SELECT sa.path AS source_path, ta.path AS target_path"
+            " FROM article_relationships r"
+            " JOIN articles sa ON sa.id = r.source_id"
+            " JOIN articles ta ON ta.id = r.target_id"
+            " WHERE r.relationship_type = 'LINKS_TO'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert links and all(row["resolved"] == 1 and row["target_article_id"] for row in links)
+    assert (ARTICLE_A, "ghost-note.md") in {(row["source_path"], row["target_path"]) for row in edges}
