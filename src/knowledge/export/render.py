@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..storage.database import ArticleRow
+from ..storage.records import EvidenceType
 from .loaders import ConceptPageData, ExportBundle, RelatedEdgeView
 from .slugs import article_stem, slugify
 
@@ -54,19 +55,19 @@ def render_related_report(
         score = f"{edge.score:.2f}"
         for item in edge.evidence:
             kind = item.get("type")
-            if kind == "EXPLICIT_LINK":
+            if kind == EvidenceType.EXPLICIT_LINK:
                 explicit.append(
                     f"{rank}. {_wiki_link(other, article_targets)} — score {score} — "
                     f"{item.get('link_type', 'link')} \"{item.get('label', '')}\" -> {item.get('target', '')}"
                 )
-            elif kind == "SHARED_CONCEPT":
+            elif kind == EvidenceType.SHARED_CONCEPT:
                 concept_name = item.get("concept", "")
                 slug = concept_slug_by_name.get(concept_name, slugify(concept_name))
                 shared.append(
                     f"{rank}. {_wiki_link(other, article_targets)} — score {score} — "
                     f"shares concept [[{slug}|{concept_name}]]"
                 )
-            elif kind == "SEMANTIC_SIMILARITY":
+            elif kind == EvidenceType.SEMANTIC_SIMILARITY:
                 passages.append(
                     f"{rank}. {_wiki_link(other, article_targets)} — score {score} — "
                     f"\"{item.get('source_section', '')}\" <-> \"{item.get('target_section', '')}\" "

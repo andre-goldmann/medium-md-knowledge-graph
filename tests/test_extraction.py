@@ -6,7 +6,6 @@ import spacy
 from knowledge.extraction.concepts import extract_candidate_mentions
 from knowledge.extraction.entities import (
     NER_REJECTED_LABELS,
-    SPACY_NER_METHOD,
     build_nlp,
     extract_concept_mentions,
 )

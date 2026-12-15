@@ -17,25 +17,31 @@ class ExtractionMethod(StrEnum):
     MARKDOWN_AST = "markdown_ast"
 
 
+class EvidenceType(StrEnum):
+    EXPLICIT_LINK = "EXPLICIT_LINK"
+    SHARED_CONCEPT = "SHARED_CONCEPT"
+    SEMANTIC_SIMILARITY = "SEMANTIC_SIMILARITY"
+
+
 class PipelineStage(StrEnum):
-    STAGE_1 = "1"
-    STAGE_2 = "2"
-    STAGE_3 = "3"
-    STAGE_4 = "4"
-    STAGE_5 = "5"
-    STAGE_6 = "6"
-    STAGE_7 = "7"
+    INGEST_ARTICLE = "1"
+    CHUNK_ARTICLE = "2"
+    EXTRACT_CONCEPTS = "3"
+    STORE_LINKS = "4"
+    EMBED = "5"
+    RELATIONSHIPS = "6"
+    EXPORT = "7"
 
 
 PER_ARTICLE_INGEST_STAGES: tuple[PipelineStage, ...] = (
-    PipelineStage.STAGE_1,
-    PipelineStage.STAGE_2,
-    PipelineStage.STAGE_3,
-    PipelineStage.STAGE_4,
+    PipelineStage.INGEST_ARTICLE,
+    PipelineStage.CHUNK_ARTICLE,
+    PipelineStage.EXTRACT_CONCEPTS,
+    PipelineStage.STORE_LINKS,
 )
-EMBEDDING_STAGES: tuple[PipelineStage, ...] = (PipelineStage.STAGE_5,)
-RELATIONSHIP_STAGES: tuple[PipelineStage, ...] = (PipelineStage.STAGE_6,)
-EXPORT_STAGES: tuple[PipelineStage, ...] = (PipelineStage.STAGE_7,)
+EMBEDDING_STAGES: tuple[PipelineStage, ...] = (PipelineStage.EMBED,)
+RELATIONSHIP_STAGES: tuple[PipelineStage, ...] = (PipelineStage.RELATIONSHIPS,)
+EXPORT_STAGES: tuple[PipelineStage, ...] = (PipelineStage.EXPORT,)
 
 
 @dataclass(frozen=True)

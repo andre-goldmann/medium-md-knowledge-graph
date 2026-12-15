@@ -17,6 +17,7 @@ from ..graph.relationships import (
 )
 from ..settings import TraversalSettings
 from ..storage import database
+from ..storage.records import EvidenceType
 
 TRAVERSAL_EDGE_TYPES = frozenset(
     {EXPLICIT_LINK, RELATED_TO, SHARES_CONCEPT, SEMANTICALLY_SIMILAR}
@@ -101,7 +102,7 @@ def _shared_concept_names(evidence: list[dict[str, Any]]) -> list[str]:
     return [
         str(item["concept"])
         for item in evidence
-        if item.get("type") == "SHARED_CONCEPT" and item.get("concept")
+        if item.get("type") == EvidenceType.SHARED_CONCEPT and item.get("concept")
     ]
 
 
@@ -121,7 +122,8 @@ def _related_to_only_generic(evidence: list[dict[str, Any]], generic_names: set[
     if not generic_names:
         return False
     has_other = any(
-        item.get("type") in {"EXPLICIT_LINK", "SEMANTIC_SIMILARITY"}
+        item.get("type")
+        in {EvidenceType.EXPLICIT_LINK, EvidenceType.SEMANTIC_SIMILARITY}
         for item in evidence
     )
     if has_other:

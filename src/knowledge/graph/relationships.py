@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from ..storage.records import EvidenceType
+
 EXPLICIT_LINK = "LINKS_TO"
 SHARES_CONCEPT = "SHARES_CONCEPT"
 SEMANTICALLY_SIMILAR = "SEMANTICALLY_SIMILAR"
@@ -51,13 +53,15 @@ class RelationshipRecord:
 
 
 def _shared_evidence(sorted_concepts: Sequence[str]) -> list[dict]:
-    return [{"type": "SHARED_CONCEPT", "concept": concept} for concept in sorted_concepts]
+    return [
+        {"type": EvidenceType.SHARED_CONCEPT, "concept": concept} for concept in sorted_concepts
+    ]
 
 
 def _semantic_evidence(matches) -> list[dict]:
     return [
         {
-            "type": "SEMANTIC_SIMILARITY",
+            "type": EvidenceType.SEMANTIC_SIMILARITY,
             "source_section": match.source_heading_path,
             "target_section": match.target_heading_path,
             "score": round(match.score, 6),
@@ -69,7 +73,7 @@ def _semantic_evidence(matches) -> list[dict]:
 def _link_evidence(links: Sequence[LinkEvidence]) -> list[dict]:
     return [
         {
-            "type": "EXPLICIT_LINK",
+            "type": EvidenceType.EXPLICIT_LINK,
             "link_type": link.link_type,
             "target": link.target,
             "label": link.label,

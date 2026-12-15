@@ -16,7 +16,7 @@ def upsert_concept(
     conn: sqlite3.Connection,
     name: str,
     category: str,
-    status: ConceptStatus | str,
+    status: ConceptStatus,
     aliases: Sequence[str] = (),
 ) -> int:
     """Insert a concept without clobbering an existing approved entry."""
@@ -60,7 +60,7 @@ def add_chunk_mention(
     chunk_id: int,
     concept_id: int,
     frequency: int,
-    method: ExtractionMethod | str,
+    method: ExtractionMethod,
     processing_version: str,
 ) -> None:
     conn.execute(
@@ -79,7 +79,7 @@ def add_article_mention(
     conn: sqlite3.Connection,
     article_id: int,
     concept_id: int,
-    method: ExtractionMethod | str,
+    method: ExtractionMethod,
     processing_version: str,
 ) -> None:
     conn.execute(
@@ -95,7 +95,7 @@ def add_article_mention(
 def replace_article_mentions(
     conn: sqlite3.Connection,
     article_id: int,
-    mentions: Iterable[tuple[int, ExtractionMethod | str]],
+    mentions: Iterable[tuple[int, ExtractionMethod]],
     processing_version: str,
 ) -> None:
     """Reset and store the article-level mentions (e.g. frontmatter tags)."""

@@ -9,7 +9,7 @@ from typing import Callable
 from ..embeddings.encoder import embedding_input, embed_chunks, save_matrix
 from ..embeddings.similarity import ChunkMeta, compute_article_pair_matches
 from ..extraction import concepts as concept_extraction
-from ..extraction.entities import ENTITY_RULER_METHOD, SPACY_NER_METHOD, extract_concept_mentions
+from ..extraction.entities import extract_concept_mentions
 from ..extraction.normalization import normalize_label, strip_markdown
 from ..graph.relationships import LinkEvidence, build_relationships
 from ..ingestion.chunker import Chunker
@@ -120,17 +120,27 @@ def stage_process_article(
                 conn, name, _category_of(name, vocabulary), ConceptStatus.APPROVED
             )
             database.add_chunk_mention(
-                conn, chunk.id, concept_id, frequency, ENTITY_RULER_METHOD, processing_version
+                conn,
+                chunk.id,
+                concept_id,
+                frequency,
+                ExtractionMethod.ENTITY_RULER,
+                processing_version,
             )
         for name, frequency in mentions.ner.items():
             concept_id = database.upsert_concept(
                 conn,
                 name,
                 concept_extraction.CANDIDATE_CATEGORY,
-                concept_extraction.CANDIDATE_STATUS,
+                ConceptStatus.CANDIDATE,
             )
             database.add_chunk_mention(
-                conn, chunk.id, concept_id, frequency, SPACY_NER_METHOD, processing_version
+                conn,
+                chunk.id,
+                concept_id,
+                frequency,
+                ExtractionMethod.SPACY_NER,
+                processing_version,
             )
     if chunk_texts:
         candidates, candidate_counts = concept_extraction.extract_candidate_mentions(
@@ -144,7 +154,7 @@ def stage_process_article(
                 conn,
                 candidate.name,
                 concept_extraction.CANDIDATE_CATEGORY,
-                concept_extraction.CANDIDATE_STATUS,
+                ConceptStatus.CANDIDATE,
             )
             stats.candidate_concepts += 1
         for chunk, counts in zip(stored_chunks, candidate_counts):
@@ -153,14 +163,14 @@ def stage_process_article(
                     conn,
                     name,
                     concept_extraction.CANDIDATE_CATEGORY,
-                    concept_extraction.CANDIDATE_STATUS,
+                    ConceptStatus.CANDIDATE,
                 )
                 database.add_chunk_mention(
                     conn,
                     chunk.id,
                     concept_id,
                     frequency,
-                    concept_extraction.CANDIDATE_METHOD,
+                    ExtractionMethod.NOUN_PHRASE,
                     processing_version,
                 )
     tag_mentions = []

@@ -17,6 +17,7 @@ from knowledge.settings import (
     SimilarToSettings,
 )
 from knowledge.storage import database
+from knowledge.storage.records import ConceptStatus, ExtractionMethod
 
 from corpus_constants import ARTICLE_A, ARTICLE_B
 
@@ -165,9 +166,13 @@ def test_export_uses_directory_preserving_article_wiki_links(tmp_path):
         database.initialize_schema(conn)
         a_id = database.upsert_article(conn, "one/note.md", "a", title="One")
         b_id = database.upsert_article(conn, "two/note.md", "b", title="Two")
-        c_id = database.upsert_concept(conn, "Shared", "concept", "approved")
-        database.add_article_mention(conn, a_id, c_id, "frontmatter_tag", "v1")
-        database.add_article_mention(conn, b_id, c_id, "frontmatter_tag", "v1")
+        c_id = database.upsert_concept(conn, "Shared", "concept", ConceptStatus.APPROVED)
+        database.add_article_mention(
+            conn, a_id, c_id, ExtractionMethod.FRONTMATTER_TAG, "v1"
+        )
+        database.add_article_mention(
+            conn, b_id, c_id, ExtractionMethod.FRONTMATTER_TAG, "v1"
+        )
         text = write_concept_pages(conn, tmp_path / "concepts", articles_dir=tmp_path / "articles")[0].read_text(
             encoding="utf-8"
         )
@@ -183,8 +188,8 @@ def test_related_report_links_colliding_concept_pages(tmp_path):
         database.initialize_schema(conn)
         source = database.upsert_article(conn, "src.md", "h", title="Source")
         target = database.upsert_article(conn, "tgt.md", "h2", title="Target")
-        database.upsert_concept(conn, "C++", "technology", "approved")
-        database.upsert_concept(conn, "C", "technology", "approved")
+        database.upsert_concept(conn, "C++", "technology", ConceptStatus.APPROVED)
+        database.upsert_concept(conn, "C", "technology", ConceptStatus.APPROVED)
         write_concept_pages(conn, tmp_path / "concepts", articles_dir=tmp_path / "articles")
         conn.execute(
             """
@@ -211,8 +216,8 @@ def test_concept_pages_do_not_collide_on_slug(tmp_path):
     conn = database.connect(":memory:")
     try:
         database.initialize_schema(conn)
-        database.upsert_concept(conn, "C++", "technology", "approved")
-        database.upsert_concept(conn, "C", "technology", "approved")
+        database.upsert_concept(conn, "C++", "technology", ConceptStatus.APPROVED)
+        database.upsert_concept(conn, "C", "technology", ConceptStatus.APPROVED)
         written = write_concept_pages(conn, tmp_path)
     finally:
         conn.close()

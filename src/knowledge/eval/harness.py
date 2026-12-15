@@ -10,6 +10,7 @@ from typing import Any, Iterable
 import yaml
 
 from ..storage import database
+from ..storage.records import EvidenceType
 
 POSITIVE_LABELS = frozenset({"strongly_related", "partially_related"})
 NEGATIVE_LABELS = frozenset({"unrelated"})
@@ -61,9 +62,7 @@ def _predicted_related(conn, source_id: int, target_id: int) -> tuple[bool, floa
     return True, float(best["score"] or 0.0), best["evidence"]
 
 
-_JUSTIFYING_TYPES = frozenset(
-    {"SEMANTIC_SIMILARITY", "SHARED_CONCEPT", "EXPLICIT_LINK"},
-)
+_JUSTIFYING_TYPES = frozenset(EvidenceType)
 
 
 def _evidence_quality(evidence: list[dict[str, Any]]) -> float:
