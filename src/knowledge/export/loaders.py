@@ -7,8 +7,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from ..storage.database import ArticleRow, list_articles
-from .slugs import allocate_unique_slug, article_stem, colliding_article_stems, slugify
-from .wiki_targets import article_wiki_targets, concept_filename_map
+from .wiki_targets import article_path_export_maps, concept_filename_map
 
 
 @dataclass(frozen=True)
@@ -38,6 +37,7 @@ class RelatedEdgeView:
 @dataclass(frozen=True)
 class ExportBundle:
     article_targets: dict[int, str]
+    report_filenames: dict[int, str]
     concept_slug_by_name: dict[str, str]
     concept_files: dict[int, str]
     articles_by_id: dict[int, ArticleRow]
@@ -45,11 +45,13 @@ class ExportBundle:
 
 def load_export_bundle(conn: sqlite3.Connection) -> ExportBundle:
     articles = list_articles(conn)
+    article_targets, report_filenames = article_path_export_maps(articles)
     concept_rows = conn.execute("SELECT * FROM concepts ORDER BY name").fetchall()
     concept_files = concept_filename_map(concept_rows)
     concept_slug_by_name = {row["name"]: concept_files[int(row["id"])] for row in concept_rows}
     return ExportBundle(
-        article_targets=article_wiki_targets(articles),
+        article_targets=article_targets,
+        report_filenames=report_filenames,
         concept_slug_by_name=concept_slug_by_name,
         concept_files=concept_files,
         articles_by_id={article.id: article for article in articles},
@@ -122,16 +124,3 @@ def load_related_edges(conn: sqlite3.Connection, article_id: int) -> list[Relate
         ),
     )
     return edges
-
-
-def report_basenames(articles: list[ArticleRow]) -> dict[int, str]:
-    colliding = colliding_article_stems(article.path for article in articles)
-    names: dict[int, str] = {}
-    used: set[str] = set()
-    for article in articles:
-        if article_stem(article.path).lower() in colliding:
-            base = slugify(article.path.removesuffix(".md"))
-        else:
-            base = article_stem(article.path)
-        names[article.id] = allocate_unique_slug(base, used, case_insensitive=True)
-    return names

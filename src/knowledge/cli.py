@@ -16,7 +16,9 @@ import sys
 from pathlib import Path
 
 from .export.article_lookup import find_article
-from .export.obsidian import render_related_report, write_concept_pages, write_related_reports
+from .export.loaders import load_export_bundle, load_related_edges
+from .export.obsidian import write_concept_pages, write_related_reports
+from .export.render import render_related_report
 from .graph.builder import export_related_dir, run_pipeline
 from .ingestion.chunker import PretrainedTokenizer
 from .settings import load_settings
@@ -127,7 +129,12 @@ def _report(settings, article_query: str) -> int:
         if article is None:
             print(f"error: no article matches '{article_query}'.", file=sys.stderr)
             return 1
-        print(render_related_report(conn, article, settings.export.related_top_n), end="")
+        bundle = load_export_bundle(conn)
+        edges = load_related_edges(conn, article.id)
+        print(
+            render_related_report(article, edges, settings.export.related_top_n, bundle=bundle),
+            end="",
+        )
     finally:
         conn.close()
     return 0

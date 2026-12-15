@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ..storage.database import ArticleRow
-from .loaders import ConceptPageData, RelatedEdgeView
+from .loaders import ConceptPageData, ExportBundle, RelatedEdgeView
 from .slugs import article_stem, slugify
 
 
@@ -37,10 +37,11 @@ def render_related_report(
     related_edges: list[RelatedEdgeView],
     top_n: int,
     *,
-    articles_by_id: dict[int, ArticleRow],
-    article_targets: dict[int, str],
-    concept_slug_by_name: dict[str, str],
+    bundle: ExportBundle,
 ) -> str:
+    articles_by_id = bundle.articles_by_id
+    article_targets = bundle.article_targets
+    concept_slug_by_name = bundle.concept_slug_by_name
     ranked = related_edges[:top_n]
     explicit: list[str] = []
     shared: list[str] = []
