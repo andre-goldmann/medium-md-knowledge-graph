@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from knowledge.agent import tools as agent_tools
 from knowledge.settings import load_settings
+from knowledge.storage import database
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,6 +36,16 @@ def test_repository_config_loads_with_spec_defaults():
     assert settings.traversal.max_hops == 4
     assert settings.traversal.max_concept_degree == 50
     assert settings.features.phase4_agent_tools is False
+
+
+def test_committed_settings_refuse_agent_tools():
+    settings = load_settings(REPO_ROOT / "config" / "settings.yaml")
+    conn = database.connect(":memory:")
+    try:
+        with pytest.raises(RuntimeError, match="phase4_agent_tools"):
+            agent_tools.search_articles(conn, settings, "Kafka")
+    finally:
+        conn.close()
 
 
 def test_chunking_accepts_spec_key_aliases(tmp_path):
