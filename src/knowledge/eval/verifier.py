@@ -365,6 +365,26 @@ class _RelationPolicy:
     forbidden: tuple[LinkKind, ...]
     scored_concepts: bool
 
+    def failure_reasons(self, presence: Mapping[LinkKind, bool]) -> tuple[str, ...]:
+        """Reason strings this relation records against a presence map: one
+        per required kind the map lacks and one per forbidden kind it
+        carries."""
+        reasons = [
+            f"missing {_LINK_REASON_LABELS[kind]} link"
+            for kind in self.required
+            if not presence[kind]
+        ]
+        reasons.extend(
+            f"forbidden {_LINK_REASON_LABELS[kind]} link"
+            for kind in self.forbidden
+            if presence[kind]
+        )
+        return tuple(reasons)
+
+    def has_forbidden_link(self, presence: Mapping[LinkKind, bool]) -> bool:
+        """Whether the presence map carries a link this relation forbids."""
+        return any(presence[kind] for kind in self.forbidden)
+
 
 _LINK_REASON_LABELS: Mapping[LinkKind, str] = {
     LinkKind.SAME_THEME: "same-theme",
@@ -431,12 +451,7 @@ def _verify_pair(
     }
 
     policy = _RELATION_POLICIES[pair.relation]
-    for kind in policy.required:
-        if not present[kind]:
-            reasons.append(f"missing {_LINK_REASON_LABELS[kind]} link")
-    for kind in policy.forbidden:
-        if present[kind]:
-            reasons.append(f"forbidden {_LINK_REASON_LABELS[kind]} link")
+    reasons.extend(policy.failure_reasons(present))
 
     if policy.scored_concepts:
         stored_keys = {
@@ -460,7 +475,7 @@ def _verify_pair(
         result=result,
         hard_negative=pair.hard_negative,
         relation=pair.relation,
-        has_forbidden_link=any(present[kind] for kind in policy.forbidden),
+        has_forbidden_link=policy.has_forbidden_link(present),
         similarity_edge_count=len(similarity_links),
         explicit_link_count=len(explicit_links),
     )
