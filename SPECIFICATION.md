@@ -217,7 +217,7 @@ Every answer must cite machine-checkable chunk/edge evidence and refuse unsuppor
 Defines the controlled concept vocabulary, categories, and aliases used by `EntityRuler` and normalization.
 
 ### `config/settings.yaml`
-Defines paths (`articles`, `concepts`, `data/knowledge.db`, `data/embeddings.npy`), chunking under `chunking` (`target_tokens`, `overlap_tokens`, `max_tokens`; aliases `chunk_size` and `chunk_overlap` are accepted), embedding model (`sentence-transformers/all-MiniLM-L6-v2`, `device: cpu`, `batch_size`), spaCy model (`en_core_web_sm`), relationship rule thresholds (see section 11 for benchmark-backed defaults), traversal limits (`traversal.max_hops`, `traversal.max_concept_degree`), and feature flags such as `features.phase4_agent_tools`.
+Defines paths (`articles`, `concepts`, `data/knowledge.db`, `data/embeddings.npy`), chunking under `chunking` (`target_tokens`, `overlap_tokens`, `max_tokens`; aliases `chunk_size` and `chunk_overlap` are accepted), embedding model (`sentence-transformers/all-MiniLM-L6-v2`, `device: cpu`, `batch_size`), spaCy model (`en_core_web_sm`), relationship rule thresholds (numeric defaults ship uncalibrated; section 11 describes calibration with `knowledge eval`), traversal limits (`traversal.max_hops`, `traversal.max_concept_degree`), and feature flags such as `features.phase4_agent_tools`.
 
 ---
 
@@ -231,7 +231,7 @@ The first milestone delivers a local CLI (`knowledge`) that reads a Markdown dir
 CLI commands:
 - `knowledge run` — full pipeline stages 1–7; writes `data/knowledge.db`, `data/embeddings.npy`, `concepts/*.md`, and related-article reports.
 - `knowledge report <article>` — print one ranked, evidence-cited related-article report from the existing database (article query: id, path, stem, or exact title).
-- `knowledge export` — regenerate concept pages and related reports from the database without re-running embeddings or relationship discovery.
+- `knowledge export` — regenerate concept pages and related reports from the database without re-running embeddings or relationship discovery. Export output paths must not equal `articles_dir`, must not sit inside it, and must not contain it.
 - `knowledge search <query>` — read-only FTS5 search across articles, chunks, and concepts; prints JSON grouped by kind (`--limit` per category, default 10).
 - `knowledge eval [--pairs path]` — score stored `RELATED_TO` edges against labeled pairs (precision, recall, evidence quality); default pairs file `tests/fixtures/labeled_pairs.yaml`.
 
@@ -289,7 +289,7 @@ CLI commands:
 ### Graph & Relationship Evaluation
 - Build a benchmark of **50–100 manually labeled article pairs** categorized as `strongly_related`, `partially_related`, or `unrelated`.
 - The committed benchmark lives at `tests/fixtures/labeled_pairs.yaml` (paired with `tests/fixtures/benchmark_articles/` and the core synthetic corpus). Run `knowledge eval --pairs tests/fixtures/labeled_pairs.yaml` after a pipeline build to report **precision**, **recall**, and **evidence quality** (whether cited sections and concepts genuinely justify the link).
-- **Threshold calibration** on real Medium corpora remains open: update `config/settings.yaml` relationship thresholds from an eval run when production labels are available. Until then, defaults are documented in settings and tuned on the synthetic benchmark only.
+- **Threshold calibration** on a production corpus remains open: update `config/settings.yaml` relationship thresholds using `knowledge eval` when production labels are available.
 
 ### Future Agent Evaluation (Phase 4+)
 - **Path accuracy**

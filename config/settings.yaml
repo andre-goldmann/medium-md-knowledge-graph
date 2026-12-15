@@ -1,5 +1,5 @@
 # Pipeline configuration for Medium Markdown Knowledge Graph.
-# Relationship thresholds: tuned on tests/fixtures/labeled_pairs.yaml; recalibrate with `knowledge eval` on production labels.
+# Relationship thresholds: calibration on a production corpus is still open; run `knowledge eval` when labels are available.
 
 paths:
   articles_dir: articles
