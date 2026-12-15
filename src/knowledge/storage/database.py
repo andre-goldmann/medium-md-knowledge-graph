@@ -15,6 +15,7 @@ from .chunks_db import (
     set_embedding_indices,
 )
 from .concepts_db import (
+    add_article_mention,
     add_chunk_mention,
     approved_concepts_by_article,
     clear_concept_mentions_for_article,

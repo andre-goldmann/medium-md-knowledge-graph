@@ -6,7 +6,8 @@ import json
 import sqlite3
 from typing import Any, Iterable, Sequence
 
-from .schema_core import SCHEMA_VERSION, ArticleRow, ChunkRow, utc_now
+from .records import ChunkRecord
+from .schema_core import ArticleRow, ChunkRow
 
 # ---------------------------------------------------------------------------
 
@@ -14,33 +15,39 @@ from .schema_core import SCHEMA_VERSION, ArticleRow, ChunkRow, utc_now
 def replace_chunks(
     conn: sqlite3.Connection,
     article_id: int,
-    chunks: Iterable[dict[str, Any]],
+    chunks: Iterable[ChunkRecord | dict[str, Any]],
 ) -> list[ChunkRow]:
     """Replace the chunk rows of an article, returning the stored rows."""
     conn.execute("DELETE FROM chunks WHERE article_id = ?", (article_id,))
     rows = []
     for chunk in chunks:
+        if isinstance(chunk, ChunkRecord):
+            position, heading_path, text, token_count = (
+                chunk.position,
+                chunk.heading_path,
+                chunk.text,
+                chunk.token_count,
+            )
+        else:
+            position = chunk["position"]
+            heading_path = chunk["heading_path"]
+            text = chunk["text"]
+            token_count = chunk["token_count"]
         cursor = conn.execute(
             """
             INSERT INTO chunks (article_id, position, heading_path, text, token_count)
             VALUES (?, ?, ?, ?, ?)
             """,
-            (
-                article_id,
-                chunk["position"],
-                chunk["heading_path"],
-                chunk["text"],
-                chunk["token_count"],
-            ),
+            (article_id, position, heading_path, text, token_count),
         )
         rows.append(
             ChunkRow(
                 id=int(cursor.lastrowid),
                 article_id=article_id,
-                position=chunk["position"],
-                heading_path=chunk["heading_path"],
-                text=chunk["text"],
-                token_count=chunk["token_count"],
+                position=position,
+                heading_path=heading_path,
+                text=text,
+                token_count=token_count,
             )
         )
     conn.commit()
