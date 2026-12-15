@@ -168,9 +168,15 @@ def _export(settings) -> int:
     _require_database(settings)
     conn = database.connect(settings.paths.database_path)
     try:
-        concept_pages = write_concept_pages(conn, settings.paths.concepts_dir)
+        articles_dir = settings.paths.articles_dir
+        concept_pages = write_concept_pages(
+            conn, settings.paths.concepts_dir, articles_dir=articles_dir
+        )
         reports = write_related_reports(
-            conn, export_related_dir(settings), settings.export.related_top_n
+            conn,
+            export_related_dir(settings),
+            settings.export.related_top_n,
+            articles_dir=articles_dir,
         )
     finally:
         conn.close()

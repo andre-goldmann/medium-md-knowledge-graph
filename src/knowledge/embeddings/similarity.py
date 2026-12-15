@@ -70,16 +70,16 @@ def compute_article_pair_matches(
                 source_heading_path=source.heading_path,
                 target_heading_path=target.heading_path,
             )
-            entry = (-match.score, match.source_chunk_id, match.target_chunk_id, match)
+            entry = (match.score, match.source_chunk_id, match.target_chunk_id, match)
             heap = pair_heaps.setdefault(key, [])
             if len(heap) < top_k:
                 heapq.heappush(heap, entry)
-            elif entry[0] < heap[0][0]:
+            elif entry[0] > heap[0][0]:
                 heapq.heapreplace(heap, entry)
 
     results: list[ArticlePairMatches] = []
     for (article_a, article_b), heap in pair_heaps.items():
-        matches = [item[3] for item in sorted(heap, key=lambda item: (item[0], item[1], item[2]))]
+        matches = [item[3] for item in sorted(heap, key=lambda item: (-item[0], item[1], item[2]))]
         retained = matches
         score = sum(match.score for match in retained) / len(retained)
         results.append(
