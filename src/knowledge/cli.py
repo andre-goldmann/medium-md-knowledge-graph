@@ -1,1 +1,136 @@
-"""CLI entry point for the Medium Markdown Knowledge Graph."""
+"""CLI entry point for the Medium Markdown Knowledge Graph.
+
+Commands:
+- knowledge run     executes pipeline stages 1-7 and writes DB, embeddings,
+                    concept pages, and related-article reports.
+- knowledge report  prints the ranked, evidence-cited report for one article
+                    from the existing database without re-running stages.
+- knowledge export  regenerates concept pages and reports from the existing
+                    database without re-running stages.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .export.obsidian import (
+    find_article,
+    render_related_report,
+    write_concept_pages,
+    write_related_reports,
+)
+from .graph.builder import export_related_dir, run_pipeline
+from .ingestion.chunker import PretrainedTokenizer
+from .settings import load_settings
+from .storage import database
+
+DEFAULT_CONFIG = Path("config/settings.yaml")
+
+
+def build_model(embeddings_settings):
+    """Load the sentence-transformers model (one-time download accepted)."""
+    from sentence_transformers import SentenceTransformer  # deferred: heavy import
+
+    return SentenceTransformer(embeddings_settings.model_name, device=embeddings_settings.device)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="knowledge",
+        description="Offline-first, explainable Markdown knowledge graph for Medium articles.",
+    )
+    parser.add_argument("--config", "-c", default=str(DEFAULT_CONFIG), help="Path to settings.yaml")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    run_parser = subparsers.add_parser("run", help="Run pipeline stages 1-7 over articles/")
+    run_parser.add_argument("--force", action="store_true", help="Reprocess all articles, even unchanged ones")
+
+    report_parser = subparsers.add_parser(
+        "report", help="Print the ranked, evidence-cited report for one article"
+    )
+    report_parser.add_argument("article", help="Article id, path, file stem, or exact title")
+
+    subparsers.add_parser("export", help="Regenerate concept pages and related-article reports")
+
+    args = parser.parse_args(argv)
+    settings = load_settings(args.config)
+
+    try:
+        if args.command == "run":
+            return _run(settings, force=args.force)
+        if args.command == "report":
+            return _report(settings, args.article)
+        if args.command == "export":
+            return _export(settings)
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 2
+
+
+def _require_database(settings) -> Path:
+    db_path = Path(settings.paths.database_path)
+    if not db_path.exists():
+        raise RuntimeError(
+            f"No knowledge database found at '{db_path}'. Run 'knowledge run' first."
+        )
+    return db_path
+
+
+def _run(settings, *, force: bool) -> int:
+    from .embeddings.encoder import encode_fn_from_model
+
+    model = build_model(settings.embeddings)
+    stats = run_pipeline(
+        settings,
+        encode_fn=encode_fn_from_model(model, settings.embeddings),
+        tokenizer=PretrainedTokenizer(model.tokenizer),
+        force=force,
+    )
+    print(
+        f"Processed {stats.processed} article(s) ({stats.skipped} unchanged, "
+        f"{stats.removed} removed) into {settings.paths.database_path}."
+    )
+    print(
+        f"Chunks: {stats.chunks_stored}; embeddings encoded {stats.embeddings_encoded}, "
+        f"reused {stats.embeddings_cached} cached vector(s)."
+    )
+    print(f"Concepts: {stats.concepts_stored} ({stats.candidate_concepts} candidates).")
+    print(
+        f"Chunk similarity pairs: {stats.chunk_similarity_pairs}; "
+        f"article relationships: {stats.relationships}."
+    )
+    print(f"Exported {stats.concept_pages} concept page(s) and {stats.reports} report(s).")
+    return 0
+
+
+def _report(settings, article_query: str) -> int:
+    _require_database(settings)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        article = find_article(conn, article_query)
+        if article is None:
+            print(f"error: no article matches '{article_query}'.", file=sys.stderr)
+            return 1
+        print(render_related_report(conn, article, settings.export.related_top_n), end="")
+    finally:
+        conn.close()
+    return 0
+
+
+def _export(settings) -> int:
+    _require_database(settings)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        concept_pages = write_concept_pages(conn, settings.paths.concepts_dir)
+        reports = write_related_reports(
+            conn, export_related_dir(settings), settings.export.related_top_n
+        )
+    finally:
+        conn.close()
+    print(
+        f"Wrote {len(concept_pages)} concept page(s) and {len(reports)} related-article report(s)."
+    )
+    return 0

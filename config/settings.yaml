@@ -8,6 +8,10 @@ paths:
   embeddings_path: data/embeddings.npy
   concepts_config: config/concepts.yaml
 
+pipeline:
+  # Manual bump triggers full reprocessing of every article on the next run.
+  processing_version: "v1"
+
 chunking:
   target_tokens: 190
   overlap_tokens: 30
@@ -30,7 +34,11 @@ relationships:
     minimum_semantic_similarity: 0.75
     minimum_shared_concepts: 1
   similar_to:
+    minimum_chunk_similarity: 0.5
     minimum_article_similarity: 0.85
+
+export:
+  related_top_n: 10
 
 traversal:
   max_hops: 4

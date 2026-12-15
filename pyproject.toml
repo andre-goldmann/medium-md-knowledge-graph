@@ -9,19 +9,24 @@ description = "Offline-first, explainable Markdown knowledge graph for Medium ar
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "langchain-text-splitters",
-    "markdown-it-py",
-    "networkx",
-    "numpy",
-    "PyYAML",
-    "scikit-learn",
-    "sentence-transformers",
-    "spacy",
+    "langchain-text-splitters==1.2.0",
+    "markdown-it-py==4.3.0",
+    "networkx==3.7.0",
+    "numpy==2.5.5",
+    "PyYAML==6.0.5",
+    "scikit-learn==1.10.0",
+    "sentence-transformers==6.3.0",
+    "spacy==3.8.21",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
+    "pytest==9.2.0",
+]
+# One-time spaCy model provisioning (see README):
+#   pip install -e ".[models]"
+models = [
+    "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 ]
 
 [project.scripts]
@@ -29,3 +34,10 @@ knowledge = "knowledge.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-m", "not slow"]
+markers = [
+    "slow: opt-in integration tests that run real models end to end (deselected by default; skipped automatically when the models are not provisioned)",
+]
