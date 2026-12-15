@@ -9,12 +9,14 @@ whitespace tokenizer), targeting ~190 tokens with ~30-token overlap inside the
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Protocol, Sequence
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 SEPARATORS = ["\n\n", "\n", ". ", " ", ""]
+_FENCE_RE = re.compile(r"(```[^\n]*\n[\s\S]*?```)")
 
 
 class TokenCounter(Protocol):
@@ -77,6 +79,30 @@ class Chunker:
         if not text:
             return []
         budget = self._section_budget(heading_path)
+        pieces: list[str] = []
+        for segment, is_fence in self._segments(text):
+            if is_fence:
+                pieces.extend(self._split_fence(segment, budget))
+            else:
+                pieces.extend(self._split_prose(segment, budget))
+        return pieces
+
+    def _segments(self, text: str) -> list[tuple[str, bool]]:
+        parts: list[tuple[str, bool]] = []
+        cursor = 0
+        for match in _FENCE_RE.finditer(text):
+            if match.start() > cursor:
+                parts.append((text[cursor : match.start()], False))
+            parts.append((match.group(1), True))
+            cursor = match.end()
+        if cursor < len(text):
+            parts.append((text[cursor:], False))
+        return [(segment.strip(), is_fence) for segment, is_fence in parts if segment.strip()]
+
+    def _split_prose(self, text: str, budget: int) -> list[str]:
+        text = text.strip()
+        if not text:
+            return []
         chunk_size = min(self._settings.target_tokens, budget)
         if self._tokenizer.count_tokens(text) <= budget:
             if self._tokenizer.count_tokens(text) >= self._settings.min_tokens:
@@ -91,3 +117,20 @@ class Chunker:
         )
         pieces = [piece.strip() for piece in splitter.split_text(text) if piece.strip()]
         return [piece for piece in pieces if self._tokenizer.count_tokens(piece) >= self._settings.min_tokens]
+
+    def _split_fence(self, fence: str, budget: int) -> list[str]:
+        """Keep a fenced block intact when it fits; otherwise split only on newlines."""
+        if self._tokenizer.count_tokens(fence) <= budget:
+            return [fence]
+        chunk_size = min(self._settings.target_tokens, budget)
+        splitter = RecursiveCharacterTextSplitter(
+            separators=["\n", ""],
+            chunk_size=chunk_size,
+            chunk_overlap=0,
+            length_function=self._tokenizer.count_tokens,
+            keep_separator=True,
+        )
+        pieces = [piece.strip() for piece in splitter.split_text(fence) if piece.strip()]
+        if pieces and not pieces[-1].rstrip().endswith("```"):
+            pieces[-1] = f"{pieces[-1]}\n```"
+        return pieces
