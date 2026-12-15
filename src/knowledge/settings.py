@@ -71,6 +71,12 @@ class PipelineSettings:
 
 
 @dataclass(frozen=True)
+class TraversalSettings:
+    max_hops: int = 4
+    max_concept_degree: int = 50
+
+
+@dataclass(frozen=True)
 class Settings:
     paths: PathsSettings = PathsSettings()
     chunking: ChunkingSettings = ChunkingSettings()
@@ -79,6 +85,7 @@ class Settings:
     relationships: RelationshipsSettings = RelationshipsSettings()
     export: ExportSettings = ExportSettings()
     pipeline: PipelineSettings = PipelineSettings()
+    traversal: TraversalSettings = TraversalSettings()
 
 
 def _build(cls: type, raw: Any):
@@ -105,6 +112,18 @@ def _build(cls: type, raw: Any):
     return cls(**kwargs)
 
 
+def _normalize_chunking_raw(raw: Any) -> Any:
+    """Accept SPEC §8 names (chunk_size, chunk_overlap) as aliases for pipeline keys."""
+    if raw is None or not isinstance(raw, dict):
+        return raw
+    mapping = dict(raw)
+    if "chunk_size" in mapping:
+        mapping.setdefault("target_tokens", mapping.pop("chunk_size"))
+    if "chunk_overlap" in mapping:
+        mapping.setdefault("overlap_tokens", mapping.pop("chunk_overlap"))
+    return mapping
+
+
 def load_settings(config_path: str | Path) -> Settings:
     """Load pipeline settings from a YAML file.
 
@@ -127,11 +146,12 @@ def load_settings(config_path: str | Path) -> Settings:
 
     return Settings(
         paths=paths,
-        chunking=_build(ChunkingSettings, raw.get("chunking")),
+        chunking=_build(ChunkingSettings, _normalize_chunking_raw(raw.get("chunking"))),
         extraction=_build(ExtractionSettings, raw.get("extraction")),
         embeddings=_build(EmbeddingsSettings, raw.get("embeddings")),
         relationships=_build(RelationshipsSettings, raw.get("relationships")),
         export=_build(ExportSettings, raw.get("export")),
         pipeline=_build(PipelineSettings, raw.get("pipeline")),
+        traversal=_build(TraversalSettings, raw.get("traversal")),
     )
 

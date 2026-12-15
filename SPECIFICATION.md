@@ -211,7 +211,7 @@ Every answer must cite machine-checkable chunk/edge evidence and refuse unsuppor
 Defines the controlled concept vocabulary, categories, and aliases used by `EntityRuler` and normalization.
 
 ### `config/settings.yaml`
-Defines paths (`articles`, `concepts`, `data/knowledge.db`, `data/embeddings.npy`), chunking parameters (`chunk_size`, `chunk_overlap`, `max_tokens`), embedding model (`sentence-transformers/all-MiniLM-L6-v2`, `device: cpu`, `batch_size`), spaCy model (`en_core_web_sm`), relationship rule thresholds (initial values subject to calibration), and traversal limits (`max_hops`).
+Defines paths (`articles`, `concepts`, `data/knowledge.db`, `data/embeddings.npy`), chunking under `chunking` (`target_tokens`, `overlap_tokens`, `max_tokens`; aliases `chunk_size` and `chunk_overlap` are accepted), embedding model (`sentence-transformers/all-MiniLM-L6-v2`, `device: cpu`, `batch_size`), spaCy model (`en_core_web_sm`), relationship rule thresholds (initial values subject to calibration), and traversal limits (`traversal.max_hops`, `traversal.max_concept_degree`).
 
 ---
 

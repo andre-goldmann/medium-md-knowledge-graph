@@ -31,6 +31,20 @@ def test_repository_config_loads_with_spec_defaults():
     assert settings.relationships.top_k_chunk_matches == 3
     assert settings.export.related_top_n == 10
     assert settings.pipeline.processing_version == "v1"
+    assert settings.traversal.max_hops == 4
+    assert settings.traversal.max_concept_degree == 50
+
+
+def test_chunking_accepts_spec_key_aliases(tmp_path):
+    config = tmp_path / "settings.yaml"
+    config.write_text(
+        "chunking:\n  chunk_size: 120\n  chunk_overlap: 15\n  max_tokens: 200\n",
+        encoding="utf-8",
+    )
+    settings = load_settings(config)
+    assert settings.chunking.target_tokens == 120
+    assert settings.chunking.overlap_tokens == 15
+    assert settings.chunking.max_tokens == 200
 
 
 def test_unknown_yaml_keys_are_ignored(tmp_path):
