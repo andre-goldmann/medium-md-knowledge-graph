@@ -1,0 +1,37 @@
+# Pipeline configuration for Medium Markdown Knowledge Graph.
+# Threshold values are initial defaults and should be calibrated on labeled article pairs.
+
+paths:
+  articles_dir: articles
+  concepts_dir: concepts
+  database_path: data/knowledge.db
+  embeddings_path: data/embeddings.npy
+  concepts_config: config/concepts.yaml
+
+chunking:
+  target_tokens: 190
+  overlap_tokens: 30
+  max_tokens: 256
+  min_tokens: 20
+
+extraction:
+  spacy_model: en_core_web_sm
+  max_candidate_noun_phrases: 20
+
+embeddings:
+  model_name: sentence-transformers/all-MiniLM-L6-v2
+  device: cpu
+  batch_size: 16
+  normalize: true
+
+relationships:
+  top_k_chunk_matches: 3
+  related_to:
+    minimum_semantic_similarity: 0.75
+    minimum_shared_concepts: 1
+  similar_to:
+    minimum_article_similarity: 0.85
+
+traversal:
+  max_hops: 4
+  max_concept_degree: 50

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "medium-knowledge"
+version = "0.1.0"
+description = "Offline-first, explainable Markdown knowledge graph for Medium articles"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langchain-text-splitters",
+    "markdown-it-py",
+    "networkx",
+    "numpy",
+    "PyYAML",
+    "scikit-learn",
+    "sentence-transformers",
+    "spacy",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+
+[project.scripts]
+knowledge = "knowledge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

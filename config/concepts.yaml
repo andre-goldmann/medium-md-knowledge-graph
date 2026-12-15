@@ -1,0 +1,48 @@
+# Controlled concept vocabulary and alias normalization rules.
+# Used by spaCy EntityRuler and extraction/normalization.py.
+
+concepts:
+  - name: Apache Kafka
+    category: technology
+    aliases:
+      - Kafka
+
+  - name: Spring Boot
+    category: technology
+    aliases: []
+
+  - name: PostgreSQL
+    category: technology
+    aliases:
+      - Postgres
+
+  - name: Docker
+    category: technology
+    aliases: []
+
+  - name: Kubernetes
+    category: technology
+    aliases:
+      - K8s
+
+  - name: Angular
+    category: technology
+    aliases: []
+
+  - name: Microservices
+    category: architecture
+    aliases: []
+
+  - name: Event-Driven Architecture
+    category: architecture
+    aliases:
+      - EDA
+
+  - name: Domain-Driven Design
+    category: architecture
+    aliases:
+      - DDD
+
+  - name: Clean Architecture
+    category: architecture
+    aliases: []
