@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
@@ -52,8 +53,13 @@ def build_article_graph(
     for rel in database.list_relationships(conn):
         if rel["relationship_type"] not in TRAVERSAL_EDGE_TYPES:
             continue
+        evidence = rel["evidence"]
         if rel["relationship_type"] == SHARES_CONCEPT and _only_generic_concepts(
-            rel["evidence"], generic_names
+            evidence, generic_names
+        ):
+            continue
+        if rel["relationship_type"] == RELATED_TO and _related_to_only_generic(
+            evidence, generic_names
         ):
             continue
         source = rel["source_id"]
@@ -66,6 +72,26 @@ def build_article_graph(
             weight=1.0,
         )
     return graph
+
+
+def _related_to_only_generic(evidence: list[dict[str, Any]], generic_names: set[str]) -> bool:
+    """Drop RELATED_TO when shared concepts are generic and no other channel fired."""
+    if not generic_names:
+        return False
+    has_other = any(
+        item.get("type") in {"EXPLICIT_LINK", "SEMANTIC_SIMILARITY"}
+        for item in evidence
+    )
+    if has_other:
+        return False
+    shared = [
+        str(item["concept"])
+        for item in evidence
+        if item.get("type") == "SHARED_CONCEPT" and item.get("concept")
+    ]
+    if not shared:
+        return False
+    return all(name in generic_names for name in shared)
 
 
 def _only_generic_concepts(evidence: list[dict[str, Any]], generic_names: set[str]) -> bool:
@@ -85,34 +111,41 @@ def find_path(
     target_id: int,
     settings: TraversalSettings,
 ) -> PathResult | None:
-    """Bounded shortest path between articles (hop limit from settings)."""
+    """Shortest path between articles, stopping expansion at max_hops."""
     graph = build_article_graph(conn, max_concept_degree=settings.max_concept_degree)
     if source_id not in graph or target_id not in graph:
         return None
-    try:
-        nodes = nx.shortest_path(
-            graph,
-            source_id,
-            target_id,
-            weight="weight",
-            method="dijkstra",
-        )
-    except nx.NetworkXNoPath:
-        return None
-    if len(nodes) - 1 > settings.max_hops:
-        return None
-    edges: list[dict[str, Any]] = []
-    for left, right in zip(nodes, nodes[1:]):
-        edge_data = graph.get_edge_data(left, right) or {}
-        edges.append(
-            {
-                "source_id": left,
-                "target_id": right,
-                "relationship_type": edge_data.get("relationship_type"),
-                "score": edge_data.get("score"),
-            }
-        )
-    return PathResult(nodes=tuple(nodes), edges=tuple(edges), length=len(nodes) - 1)
+    if source_id == target_id:
+        return PathResult(nodes=(source_id,), edges=(), length=0)
+
+    queue: deque[tuple[int, list[int]]] = deque([(source_id, [source_id])])
+    visited = {source_id}
+    while queue:
+        node, path = queue.popleft()
+        depth = len(path) - 1
+        if depth >= settings.max_hops:
+            continue
+        for neighbor in graph.neighbors(node):
+            if neighbor == target_id:
+                nodes = path + [neighbor]
+                edges: list[dict[str, Any]] = []
+                for left, right in zip(nodes, nodes[1:]):
+                    edge_data = graph.get_edge_data(left, right) or {}
+                    edges.append(
+                        {
+                            "source_id": left,
+                            "target_id": right,
+                            "relationship_type": edge_data.get("relationship_type"),
+                            "score": edge_data.get("score"),
+                        }
+                    )
+                return PathResult(
+                    nodes=tuple(nodes), edges=tuple(edges), length=len(nodes) - 1
+                )
+            if neighbor not in visited:
+                visited.add(neighbor)
+                queue.append((neighbor, path + [neighbor]))
+    return None
 
 
 def search_entry_point(conn, query: str, *, limit_per_kind: int = 10) -> dict[str, list[dict[str, Any]]]:

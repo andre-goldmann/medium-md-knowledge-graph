@@ -193,7 +193,7 @@ Example serialized edge:
 ## 7. Search, Graph Traversal & Optional Agent Layer
 
 ### 7.1 Local Search & Traversal (`graph/traversal.py`)
-- **Entry-point search:** SQLite FTS5 across articles, chunks, and concepts; optionally combined with embedding similarity retrieval.
+- **Entry-point search:** SQLite FTS5 across articles, chunks, and concepts. Combining FTS with embedding similarity retrieval is deferred; track in a follow-up issue when needed.
 - **Path search:** Load graph into NetworkX and run bounded shortest-path / BFS traversal (max **3–4 hops**).
 - **Shortcut mitigation:** Exclude or down-weight overly generic high-degree concept nodes so paths remain meaningful.
 
