@@ -26,7 +26,6 @@ class LabeledPair:
 class EvalMetrics:
     precision: float
     recall: float
-    f1: float
     evidence_quality: float
     pairs_evaluated: int
 
@@ -62,12 +61,17 @@ def _predicted_related(conn, source_id: int, target_id: int) -> tuple[bool, floa
     return True, float(best["score"] or 0.0), best["evidence"]
 
 
+_JUSTIFYING_TYPES = frozenset(
+    {"SEMANTIC_SIMILARITY", "SHARED_CONCEPT", "EXPLICIT_LINK"},
+)
+
+
 def _evidence_quality(evidence: list[dict[str, Any]]) -> float:
     if not evidence:
         return 0.0
     scored = 0
     for item in evidence:
-        if item.get("type") in {"CHUNK_PAIR", "SHARED_CONCEPT", "EXPLICIT_LINK"}:
+        if item.get("type") in _JUSTIFYING_TYPES:
             scored += 1
         if item.get("score") is not None:
             scored += 1
@@ -95,12 +99,10 @@ def evaluate_pairs(conn, pairs: Iterable[LabeledPair]) -> EvalMetrics:
             fn += 1
     precision = tp / (tp + fp) if (tp + fp) else 0.0
     recall = tp / (tp + fn) if (tp + fn) else 0.0
-    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
     evidence_quality = quality_total / tp if tp else 0.0
     return EvalMetrics(
         precision=precision,
         recall=recall,
-        f1=f1,
         evidence_quality=evidence_quality,
         pairs_evaluated=evaluated,
     )
@@ -111,7 +113,6 @@ def metrics_to_json(metrics: EvalMetrics) -> str:
         {
             "precision": metrics.precision,
             "recall": metrics.recall,
-            "f1": metrics.f1,
             "evidence_quality": metrics.evidence_quality,
             "pairs_evaluated": metrics.pairs_evaluated,
         },
