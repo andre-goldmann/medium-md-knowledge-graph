@@ -186,7 +186,7 @@ Example serialized edge:
 ### Stage 7: Obsidian Export (`export/obsidian.py`)
 - Generate concept overview pages in `concepts/<concept-slug>.md` listing linked articles, aliases, and category.
 - Generate non-destructive related-article sidecar/index views (or dedicated export folder) with Obsidian `[[wiki-links]]` grouped by evidence type (explicit links, shared concepts, similar passages) and citing matching section headings and scores.
-- Never overwrite original files under `articles/`.
+- Never overwrite original files under `articles/`. Export destinations must not **equal** `articles_dir`, must not sit **inside** it, and must not **contain** it (`export/validation.py` enforces this before writes).
 
 ---
 
@@ -282,8 +282,8 @@ CLI commands: `knowledge run` (full pipeline), `knowledge report <article>`, and
 
 ### Graph & Relationship Evaluation
 - Build a benchmark of **50–100 manually labeled article pairs** categorized as `strongly_related`, `partially_related`, or `unrelated`.
-- Calibrate similarity and concept-overlap thresholds against this benchmark.
-- Measure **precision**, **recall**, and **evidence quality** (whether cited sections and concepts genuinely justify the link).
+- The committed benchmark lives at `tests/fixtures/labeled_pairs.yaml` (paired with `tests/fixtures/benchmark_articles/` and the core synthetic corpus). Run `knowledge eval --pairs tests/fixtures/labeled_pairs.yaml` after a pipeline build to report **precision**, **recall**, and **evidence quality** (whether cited sections and concepts genuinely justify the link).
+- **Threshold calibration** on real Medium corpora remains open: update `config/settings.yaml` relationship thresholds from an eval run when production labels are available. Until then, defaults are documented in settings and tuned on the synthetic benchmark only.
 
 ### Future Agent Evaluation (Phase 4+)
 - **Path accuracy**

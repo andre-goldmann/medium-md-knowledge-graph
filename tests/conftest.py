@@ -33,6 +33,7 @@ from knowledge.settings import (
 ROOT = Path(__file__).resolve().parents[1]
 VOCAB_PATH = ROOT / "config" / "concepts.yaml"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "articles"
+BENCHMARK_ARTICLES_DIR = Path(__file__).resolve().parent / "fixtures" / "benchmark_articles"
 
 # Synthetic corpus (committed under tests/fixtures/articles/):
 # - A and B share approved concepts (Apache Kafka, Docker), an explicit
@@ -154,6 +155,34 @@ def corpus(settings, fixture_articles):
     for rel_path, text in fixture_articles.items():
         (settings.paths.articles_dir / rel_path).write_text(text, encoding="utf-8")
     return dict(fixture_articles)
+
+
+@pytest.fixture(scope="session")
+def benchmark_fixture_articles(fixture_articles):
+    """Synthetic corpus plus committed benchmark articles for evaluation."""
+    articles = dict(fixture_articles)
+    for path in sorted(BENCHMARK_ARTICLES_DIR.rglob("*.md")):
+        rel = str(path.relative_to(BENCHMARK_ARTICLES_DIR))
+        articles[rel] = path.read_text(encoding="utf-8")
+    return articles
+
+
+@pytest.fixture
+def benchmark_corpus(settings, benchmark_fixture_articles):
+    settings.paths.articles_dir.mkdir(parents=True, exist_ok=True)
+    for rel_path, text in benchmark_fixture_articles.items():
+        dest = settings.paths.articles_dir / rel_path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+    return dict(benchmark_fixture_articles)
+
+
+@pytest.fixture
+def benchmark_populated(settings, benchmark_corpus, nlp, fake_encode, tokenizer):
+    from knowledge.graph.builder import run_pipeline
+
+    run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    return settings
 
 
 def write_config_file(settings: Settings) -> str:

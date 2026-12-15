@@ -81,8 +81,13 @@ def test_agent_tools_gate(settings, corpus, tmp_path, nlp, fake_encode, tokenize
         conn.close()
 
 
-def test_eval_harness_reports_metrics(populated):
-    settings = populated
+def test_labeled_pairs_benchmark_size():
+    pairs = load_labeled_pairs(LABELED_PAIRS)
+    assert 50 <= len(pairs) <= 100
+
+
+def test_eval_harness_reports_metrics(benchmark_populated):
+    settings = benchmark_populated
     pairs = load_labeled_pairs(LABELED_PAIRS)
     conn = database.connect(settings.paths.database_path)
     try:
