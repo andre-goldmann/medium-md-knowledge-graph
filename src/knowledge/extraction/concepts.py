@@ -107,18 +107,6 @@ def _raw_counts_per_text(texts: Sequence[str], nlp) -> list[dict[str, int]]:
     return result
 
 
-def propose_candidates(
-    texts: Sequence[str],
-    nlp,
-    alias_index: dict[str, str],
-    max_candidates: int,
-    min_frequency: int = DEFAULT_MIN_FREQUENCY,
-) -> list[Candidate]:
-    """Rank unknown noun phrases with corpus frequency and TF-IDF filters."""
-    candidates, _ = extract_candidate_mentions(texts, nlp, alias_index, max_candidates, min_frequency)
-    return candidates
-
-
 def extract_candidate_mentions(
     texts: Sequence[str],
     nlp,

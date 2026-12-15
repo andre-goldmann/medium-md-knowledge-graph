@@ -3,7 +3,7 @@
 import pytest
 import spacy
 
-from knowledge.extraction.concepts import extract_candidate_mentions, propose_candidates
+from knowledge.extraction.concepts import extract_candidate_mentions
 from knowledge.extraction.entities import (
     NER_REJECTED_LABELS,
     SPACY_NER_METHOD,
@@ -116,7 +116,7 @@ def test_noun_phrase_candidates_pass_filters(nlp, alias_index):
         "The release pipeline ships nightly snapshots.",
         "A release pipeline ships nightly snapshots today.",
     ]
-    candidates = propose_candidates(texts, nlp, alias_index, max_candidates=10)
+    candidates, _ = extract_candidate_mentions(texts, nlp, alias_index, max_candidates=10)
     names = [candidate.name for candidate in candidates]
     assert "kafka" not in names  # known vocabulary never becomes a candidate
     assert "release pipeline ships" in names
@@ -126,7 +126,7 @@ def test_noun_phrase_candidates_pass_filters(nlp, alias_index):
 
 def test_candidate_cap_is_respected(nlp, alias_index):
     texts = ["alpha beta gamma delta epsilon zeta eta theta", "alpha beta gamma delta epsilon zeta eta theta"]
-    candidates = propose_candidates(texts, nlp, alias_index, max_candidates=2)
+    candidates, _ = extract_candidate_mentions(texts, nlp, alias_index, max_candidates=2)
     assert len(candidates) <= 2
 
 
