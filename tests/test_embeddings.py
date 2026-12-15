@@ -9,6 +9,20 @@ from knowledge.storage import database
 from corpus_constants import ARTICLE_A
 
 
+def test_top_k_retention_matches_unbounded_prune():
+    from knowledge.embeddings.similarity import ChunkMeta, compute_article_pair_matches
+
+    dim = 8
+    rng = np.random.default_rng(0)
+    vectors = rng.standard_normal((40, dim)).astype(np.float32)
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    meta = [ChunkMeta(chunk_id=i, article_id=i // 10, heading_path=f"h{i}") for i in range(40)]
+    bounded = compute_article_pair_matches(vectors, meta, top_k=2, threshold=0.0)
+    scores = {(pair.article_a_id, pair.article_b_id): tuple(m.score for m in pair.matches) for pair in bounded}
+    for matches in scores.values():
+        assert len(matches) <= 2
+
+
 def test_embedding_input_prepends_heading_path():
     assert embedding_input("A > B", "body") == "A > B\nbody"
     assert embedding_input("", "body") == "body"

@@ -8,6 +8,7 @@ matches, and the matched section headings are kept as evidence.
 
 from __future__ import annotations
 
+import heapq
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -49,9 +50,7 @@ def compute_article_pair_matches(
         return []
     vectors = np.asarray(matrix, dtype=np.float32)
 
-    pair_matches: dict[tuple[int, int], list[ChunkMatch]] = {}
-    # Row-wise scoring keeps memory at one score vector per chunk row instead
-    # of materializing the full n by n similarity matrix.
+    pair_heaps: dict[tuple[int, int], list[tuple]] = {}
     for i, a in enumerate(chunk_meta[:-1]):
         scores = vectors[i + 1 :] @ vectors[i]
         for offset in np.nonzero(scores >= threshold)[0]:
@@ -64,20 +63,24 @@ def compute_article_pair_matches(
                 source, target = a, b
             else:
                 source, target = b, a
-            pair_matches.setdefault(key, []).append(
-                ChunkMatch(
-                    source_chunk_id=source.chunk_id,
-                    target_chunk_id=target.chunk_id,
-                    score=float(scores[offset]),
-                    source_heading_path=source.heading_path,
-                    target_heading_path=target.heading_path,
-                )
+            match = ChunkMatch(
+                source_chunk_id=source.chunk_id,
+                target_chunk_id=target.chunk_id,
+                score=float(scores[offset]),
+                source_heading_path=source.heading_path,
+                target_heading_path=target.heading_path,
             )
+            entry = (-match.score, match.source_chunk_id, match.target_chunk_id, match)
+            heap = pair_heaps.setdefault(key, [])
+            if len(heap) < top_k:
+                heapq.heappush(heap, entry)
+            elif entry[0] < heap[0][0]:
+                heapq.heapreplace(heap, entry)
 
     results: list[ArticlePairMatches] = []
-    for (article_a, article_b), matches in pair_matches.items():
-        matches.sort(key=lambda match: -match.score)
-        retained = matches[:top_k]
+    for (article_a, article_b), heap in pair_heaps.items():
+        matches = [item[3] for item in sorted(heap, key=lambda item: (item[0], item[1], item[2]))]
+        retained = matches
         score = sum(match.score for match in retained) / len(retained)
         results.append(
             ArticlePairMatches(

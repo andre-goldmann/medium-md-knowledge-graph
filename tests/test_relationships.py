@@ -84,6 +84,16 @@ def test_chunk_matches_aggregate_interleaved_chunk_ids():
         assert match.target_heading_path.startswith("Art2")
 
 
+def test_chunk_matches_retain_only_top_k_per_pair_in_memory():
+    """Scoring keeps at most top_k heap entries per article pair."""
+    unit = np.array([1.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    matrix = np.stack([unit, unit, unit, unit, unit, unit])
+    meta = [ChunkMeta(index, 1 if index % 2 else 2, f"H{index}") for index in range(1, 7)]
+    pairs = compute_article_pair_matches(matrix, meta, top_k=2, threshold=0.5)
+    assert len(pairs) == 1
+    assert len(pairs[0].matches) == 2
+
+
 def test_chunk_matches_respect_threshold():
     matrix = np.array([[1.0, 0.0], [0.71, 0.71]], dtype=np.float32)
     meta = [ChunkMeta(1, 1, "A > X"), ChunkMeta(2, 2, "B > X")]
