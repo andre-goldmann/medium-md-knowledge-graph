@@ -1,0 +1,268 @@
+{
+  "round": 1,
+  "branch": "factory/e8d59d77",
+  "archivedAt": "2026-12-15T11:26:25.637Z",
+  "raw": "GRILL_JSON\n```json\n{\n  \"cards\": [\n    {\n      \"id\": \"milestone-scope\",\n      \"title\": \"Implementation scope for this Job\",\n      \"body\": \"SPECIFICATION.md defines seven pipeline stages, a First Milestone (section 9: a CLI that populates the SQLite graph and embeddings.npy, produces a ranked evidence-backed related-article report per article, and writes Obsidian concept pages and wiki-link exports), and a Phase 4 that defers FTS5 search commands, NetworkX multi-hop traversal, the labeled-pair evaluation harness, and the agent layer. Threshold calibration (section 11) needs labeled data that does not exist in the repo yet. What should this Job deliver?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"First Milestone only: stages 1-7 end to end, schema including FTS5 virtual tables, but no search/traversal CLI commands, no evaluation harness, no agent layer.\" },\n        { \"key\": \"b\", \"text\": \"First Milestone plus Phase 4 search and traversal: FTS5 search and NetworkX bounded path commands, still without evaluation harness and agent.\" },\n        { \"key\": \"c\", \"text\": \"Everything in the spec including the evaluation harness (harness built now, calibration deferred until real labeled data exists).\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Section 9 defines the deliverable and the roadmap defers search/traversal/eval to Phase 4; one PR stays reviewable, and the schema is built so later phases slot in without migration.\" }\n    },\n    {\n      \"id\": \"cli-surface\",\n      \"title\": \"CLI command surface\",\n      \"body\": \"Section 9 requires a local CLI named knowledge but does not define its commands. What surface should v1 ship?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"One command: knowledge run executes all stages and writes report files and Obsidian exports, with --articles / --force / --limit flags.\" },\n        { \"key\": \"b\", \"text\": \"knowledge run (full pipeline incl. report and export files) plus separate report and export commands that regenerate those views from the existing database without re-running stages.\" },\n        { \"key\": \"c\", \"text\": \"Stage-granular subcommands (ingest, chunk, extract, embed, relate, export, report) plus run for everything.\" }\n      ],\n      \"rec\": { \"option\": \"b\", \"why\": \"Keeps the section-9 one-command flow while letting you regenerate reports/exports from the DB without re-encoding embeddings; stage-granular commands add surface area without a v1 need.\" }\n    },\n    {\n      \"id\": \"related-to-rule\",\n      \"title\": \"When does a RELATED_TO edge exist?\",\n      \"body\": \"Stage 6 stores explicit links, shared concepts, and semantic similarity as independent channels and synthesizes RELATED_TO edges from configurable rules, but the spec never says how the channels combine. settings.yaml ships related_to.minimum_semantic_similarity: 0.75 and minimum_shared_concepts: 1. Context proposal: SHARES_CONCEPT edges exist for any pair sharing at least 1 approved concept (score = Jaccard), and LINKS_TO edges always exist independently. The open decision is the RELATED_TO synthesis rule (all thresholds stay editable in settings.yaml).\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"OR: any channel passing its threshold creates RELATED_TO (explicit link, OR >=1 shared approved concept, OR article semantic similarity >= 0.75); the edge's evidence lists every channel that fired.\" },\n        { \"key\": \"b\", \"text\": \"AND: RELATED_TO requires article semantic similarity >= 0.75 AND >=1 shared approved concept; explicit links remain LINKS_TO-only evidence.\" },\n        { \"key\": \"c\", \"text\": \"Weighted score: settings.yaml defines per-channel weights and one combined cutoff; RELATED_TO when the weighted score passes.\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Explainable-by-default favors surfacing every evidence channel and the report ranks by score; AND silently drops the explicit-link channel the spec treats as first-class, and calibration can tighten OR by raising thresholds later.\" }\n    },\n    {\n      \"id\": \"article-similarity\",\n      \"title\": \"How is article-level semantic similarity computed?\",\n      \"body\": \"Section 5.2 gives only an example ('mean of top-k strongest cross-article chunk matches, plus optional mean-pooled article vector'), not a binding rule. settings.yaml sets top_k_chunk_matches: 3 and similar_to.minimum_article_similarity: 0.85. Which aggregation defines article-level SEMANTICALLY_SIMILAR for v1?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"Mean of each article's top-3 best-matching cross-article chunk similarities; matched section headings are retained as evidence; no mean-pooled article vector.\" },\n        { \"key\": \"b\", \"text\": \"Mean-pooled article vectors (average of chunk embeddings) with cosine similarity only.\" },\n        { \"key\": \"c\", \"text\": \"Both: edges use the top-k chunk-match mean, and mean-pooled vectors are additionally stored for future search.\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"The Obsidian export cites matching section headings, which top-k chunk matches provide for free; pooled vectors blur multi-topic articles and have no v1 consumer.\" }\n    },\n    {\n      \"id\": \"export-layout\",\n      \"title\": \"Where do generated Markdown reports and views live?\",\n      \"body\": \"Stage 7 pins concept pages to concepts/<concept-slug>.md but leaves related-article views as 'sidecar/index views (or dedicated export folder)', and section 9's ranked related-article report has no stated home (stdout vs Markdown files). articles/ must stay untouched. Which layout should v1 use?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"Dedicated top-level export/ folder: export/related/<article-slug>.md holds each article's ranked, evidence-cited report (top-10 default, configurable); the CLI also prints the report to stdout on demand; concept pages stay in concepts/ per the spec.\" },\n        { \"key\": \"b\", \"text\": \"Sidecars beside sources: articles/related/<article-slug>.md, keeping derived views near sources but inside the immutable source tree.\" },\n        { \"key\": \"c\", \"text\": \"One generated folder for everything: concept pages and related views both under export/, deviating from the spec's concepts/ path.\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Honors the spec's concepts/ path and keeps articles/ purely immutable (a sidecar under articles/ would be re-ingested as source on the next scan); the repo root then works directly as the Obsidian vault.\" }\n    },\n    {\n      \"id\": \"tags-as-concepts\",\n      \"title\": \"Do frontmatter tags become concepts/mentions?\",\n      \"body\": \"Stage 2 stores frontmatter tags in article_links, but the spec never says whether tag values also feed concept extraction. Medium tags are free-form ('Machine Learning', 'react'). What should v1 do with them?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"Tags matching the controlled vocabulary by name or alias create article-level MENTIONS edges (method 'frontmatter_tag'); unmatched tags stay inert rows in article_links and never become candidate concepts.\" },\n        { \"key\": \"b\", \"text\": \"Tags are metadata only: stored in article_links, never producing MENTIONS edges; concepts come exclusively from prose extraction.\" },\n        { \"key\": \"c\", \"text\": \"Every tag becomes a candidate concept pending curation.\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Reuses alias normalization at zero cost and gives the controlled vocabulary an extra deterministic evidence source, while free-form Medium tags cannot pollute the concept table.\" }\n    },\n    {\n      \"id\": \"corpus-and-benchmark\",\n      \"title\": \"Corpus and evaluation data\",\n      \"body\": \"articles/ is empty (only .gitkeep), and section 11 wants 50-100 manually labeled article pairs to calibrate thresholds. The pipeline needs a corpus to run against, and calibration needs data plus labels only you can supply. How is corpus and evaluation data handled in this Job?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"Ship synthetic fixture articles under tests/ for the automated tests; thresholds ship as the uncalibrated defaults already in settings.yaml; your real articles and any labeling happen after this Job (Phase 4 per the roadmap).\" },\n        { \"key\": \"b\", \"text\": \"You provide your real Medium markdown corpus before implementation starts; tests run against a sanitized committed subset; calibration still deferred.\" },\n        { \"key\": \"c\", \"text\": \"Fixtures for tests now, and you drop real articles into articles/ during the Job for a manual smoke run.\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Automated tests need a committed, deterministic corpus; your real articles are not in the repo and may contain private content, and the roadmap already defers calibration to Phase 4.\" }\n    },\n    {\n      \"id\": \"test-strategy\",\n      \"title\": \"Test strategy vs. model downloads\",\n      \"body\": \"Stages 4-5 depend on spaCy en_core_web_sm and MiniLM, and downloading models in every test run is slow and network-dependent. How should the test suite be structured?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"Fast unit/integration tests use fixture articles, a blank spaCy pipeline plus EntityRuler (no model download), and deterministic fake embeddings; one opt-in slow-marked integration test runs the real models end to end.\" },\n        { \"key\": \"b\", \"text\": \"All tests run the real downloaded models (slow, network-dependent, ~100MB first-run downloads).\" },\n        { \"key\": \"c\", \"text\": \"Only pure-logic unit tests (parser, chunker, normalization); no pipeline-level integration test in this Job.\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Keeps the suite fast, deterministic, and CI-friendly while the opt-in marker still proves the real-model path before hand-off.\" }\n    },\n    {\n      \"id\": \"model-provisioning\",\n      \"title\": \"Model download policy and version pinning\",\n      \"body\": \"First run needs en_core_web_sm and all-MiniLM-L6-v2 (~90MB, plus PyTorch CPU pulled in by sentence-transformers) downloaded from the network; the spec is offline-first at runtime but not at provisioning time. Is that acceptable, and how strictly should versions be pinned?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"Accept one-time downloads; pin exact versions in pyproject (spacy, sentence-transformers, numpy, etc.) and add en_core_web_sm via its pinned wheel URL; document the one-time setup in README.\" },\n        { \"key\": \"b\", \"text\": \"Accept downloads but keep the current loose, unpinned version ranges.\" },\n        { \"key\": \"c\", \"text\": \"Vendor the models into the repo so no network is ever needed (large binaries in git).\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Reproducible environments without committing 100MB+ binaries; offline-first reasonably applies to runtime, not first provisioning.\" }\n    },\n    {\n      \"id\": \"incremental-embeddings\",\n      \"title\": \"Incremental embedding storage and processing_version\",\n      \"body\": \"chunks.embedding_index points into embeddings.npy, but adding, removing, or re-chunking an article shifts row positions and the spec does not define how the matrix evolves. It also does not define what bumps processing_version (the full-reprocessing trigger). Which scheme should v1 use?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"Rebuild-and-repoint: each run rebuilds the matrix in canonical (article, position) order with fresh contiguous indices; unchanged chunks reuse cached vectors keyed by (content hash, model version) so only changed articles are re-encoded; processing_version is a manual constant (e.g. 'v1') in settings.yaml, bumped when schema, models, or rules change.\" },\n        { \"key\": \"b\", \"text\": \"Append-only matrix with tombstones for deleted chunks; indices never move but rows accumulate.\" },\n        { \"key\": \"c\", \"text\": \"Re-embed everything on every run (simplest; ignores the incremental hashing the spec centers on).\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Stays correct when chunk sets change (b drifts with deletions), preserves the incremental optimization the spec is built around (c wastes it), and a manual version bump gives an explicit, explainable invalidation trigger.\" }\n    },\n    {\n      \"id\": \"confirm-shared-understanding\",\n      \"title\": \"Confirm shared understanding\",\n      \"body\": \"This round's frontier covers scope, CLI surface, RELATED_TO synthesis, article similarity aggregation, export layout, tag handling, corpus/evaluation data, test strategy, model provisioning, and incremental embedding storage. Answering each card settles the round; glossary and ADR updates from the answers will be written only to CONTEXT.md and docs/adr on the Branch before the Spec is drafted. Do you confirm this shared understanding as the basis for implementation?\",\n      \"options\": [\n        { \"key\": \"a\", \"text\": \"CONFIRMED: proceed on my chosen options (or your recommendations where I have no preference).\" },\n        { \"key\": \"b\", \"text\": \"CORRECTIONS: I will describe the changes before anything proceeds.\" }\n      ],\n      \"rec\": { \"option\": \"a\", \"why\": \"Every decision above has an explicit recommendation you can override individually; confirming simply locks the set as answered.\" }\n    }\n  ]\n}\n```",
+  "cards": [
+    {
+      "id": "milestone-scope",
+      "round": 1,
+      "title": "Implementation scope for this Job",
+      "body": "SPECIFICATION.md defines seven pipeline stages, a First Milestone (section 9: a CLI that populates the SQLite graph and embeddings.npy, produces a ranked evidence-backed related-article report per article, and writes Obsidian concept pages and wiki-link exports), and a Phase 4 that defers FTS5 search commands, NetworkX multi-hop traversal, the labeled-pair evaluation harness, and the agent layer. Threshold calibration (section 11) needs labeled data that does not exist in the repo yet. What should this Job deliver?",
+      "options": [
+        {
+          "key": "A",
+          "text": "First Milestone only: stages 1-7 end to end, schema including FTS5 virtual tables, but no search/traversal CLI commands, no evaluation harness, no agent layer."
+        },
+        {
+          "key": "B",
+          "text": "First Milestone plus Phase 4 search and traversal: FTS5 search and NetworkX bounded path commands, still without evaluation harness and agent."
+        },
+        {
+          "key": "C",
+          "text": "Everything in the spec including the evaluation harness (harness built now, calibration deferred until real labeled data exists)."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Section 9 defines the deliverable and the roadmap defers search/traversal/eval to Phase 4; one PR stays reviewable, and the schema is built so later phases slot in without migration."
+      }
+    },
+    {
+      "id": "cli-surface",
+      "round": 1,
+      "title": "CLI command surface",
+      "body": "Section 9 requires a local CLI named knowledge but does not define its commands. What surface should v1 ship?",
+      "options": [
+        {
+          "key": "A",
+          "text": "One command: knowledge run executes all stages and writes report files and Obsidian exports, with --articles / --force / --limit flags."
+        },
+        {
+          "key": "B",
+          "text": "knowledge run (full pipeline incl. report and export files) plus separate report and export commands that regenerate those views from the existing database without re-running stages."
+        },
+        {
+          "key": "C",
+          "text": "Stage-granular subcommands (ingest, chunk, extract, embed, relate, export, report) plus run for everything."
+        }
+      ],
+      "rec": {
+        "option": "B",
+        "why": "Keeps the section-9 one-command flow while letting you regenerate reports/exports from the DB without re-encoding embeddings; stage-granular commands add surface area without a v1 need."
+      }
+    },
+    {
+      "id": "related-to-rule",
+      "round": 1,
+      "title": "When does a RELATED_TO edge exist?",
+      "body": "Stage 6 stores explicit links, shared concepts, and semantic similarity as independent channels and synthesizes RELATED_TO edges from configurable rules, but the spec never says how the channels combine. settings.yaml ships related_to.minimum_semantic_similarity: 0.75 and minimum_shared_concepts: 1. Context proposal: SHARES_CONCEPT edges exist for any pair sharing at least 1 approved concept (score = Jaccard), and LINKS_TO edges always exist independently. The open decision is the RELATED_TO synthesis rule (all thresholds stay editable in settings.yaml).",
+      "options": [
+        {
+          "key": "A",
+          "text": "OR: any channel passing its threshold creates RELATED_TO (explicit link, OR >=1 shared approved concept, OR article semantic similarity >= 0.75); the edge's evidence lists every channel that fired."
+        },
+        {
+          "key": "B",
+          "text": "AND: RELATED_TO requires article semantic similarity >= 0.75 AND >=1 shared approved concept; explicit links remain LINKS_TO-only evidence."
+        },
+        {
+          "key": "C",
+          "text": "Weighted score: settings.yaml defines per-channel weights and one combined cutoff; RELATED_TO when the weighted score passes."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Explainable-by-default favors surfacing every evidence channel and the report ranks by score; AND silently drops the explicit-link channel the spec treats as first-class, and calibration can tighten OR by raising thresholds later."
+      }
+    },
+    {
+      "id": "article-similarity",
+      "round": 1,
+      "title": "How is article-level semantic similarity computed?",
+      "body": "Section 5.2 gives only an example ('mean of top-k strongest cross-article chunk matches, plus optional mean-pooled article vector'), not a binding rule. settings.yaml sets top_k_chunk_matches: 3 and similar_to.minimum_article_similarity: 0.85. Which aggregation defines article-level SEMANTICALLY_SIMILAR for v1?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Mean of each article's top-3 best-matching cross-article chunk similarities; matched section headings are retained as evidence; no mean-pooled article vector."
+        },
+        {
+          "key": "B",
+          "text": "Mean-pooled article vectors (average of chunk embeddings) with cosine similarity only."
+        },
+        {
+          "key": "C",
+          "text": "Both: edges use the top-k chunk-match mean, and mean-pooled vectors are additionally stored for future search."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "The Obsidian export cites matching section headings, which top-k chunk matches provide for free; pooled vectors blur multi-topic articles and have no v1 consumer."
+      }
+    },
+    {
+      "id": "export-layout",
+      "round": 1,
+      "title": "Where do generated Markdown reports and views live?",
+      "body": "Stage 7 pins concept pages to concepts/<concept-slug>.md but leaves related-article views as 'sidecar/index views (or dedicated export folder)', and section 9's ranked related-article report has no stated home (stdout vs Markdown files). articles/ must stay untouched. Which layout should v1 use?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Dedicated top-level export/ folder: export/related/<article-slug>.md holds each article's ranked, evidence-cited report (top-10 default, configurable); the CLI also prints the report to stdout on demand; concept pages stay in concepts/ per the spec."
+        },
+        {
+          "key": "B",
+          "text": "Sidecars beside sources: articles/related/<article-slug>.md, keeping derived views near sources but inside the immutable source tree."
+        },
+        {
+          "key": "C",
+          "text": "One generated folder for everything: concept pages and related views both under export/, deviating from the spec's concepts/ path."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Honors the spec's concepts/ path and keeps articles/ purely immutable (a sidecar under articles/ would be re-ingested as source on the next scan); the repo root then works directly as the Obsidian vault."
+      }
+    },
+    {
+      "id": "tags-as-concepts",
+      "round": 1,
+      "title": "Do frontmatter tags become concepts/mentions?",
+      "body": "Stage 2 stores frontmatter tags in article_links, but the spec never says whether tag values also feed concept extraction. Medium tags are free-form ('Machine Learning', 'react'). What should v1 do with them?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Tags matching the controlled vocabulary by name or alias create article-level MENTIONS edges (method 'frontmatter_tag'); unmatched tags stay inert rows in article_links and never become candidate concepts."
+        },
+        {
+          "key": "B",
+          "text": "Tags are metadata only: stored in article_links, never producing MENTIONS edges; concepts come exclusively from prose extraction."
+        },
+        {
+          "key": "C",
+          "text": "Every tag becomes a candidate concept pending curation."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Reuses alias normalization at zero cost and gives the controlled vocabulary an extra deterministic evidence source, while free-form Medium tags cannot pollute the concept table."
+      }
+    },
+    {
+      "id": "corpus-and-benchmark",
+      "round": 1,
+      "title": "Corpus and evaluation data",
+      "body": "articles/ is empty (only .gitkeep), and section 11 wants 50-100 manually labeled article pairs to calibrate thresholds. The pipeline needs a corpus to run against, and calibration needs data plus labels only you can supply. How is corpus and evaluation data handled in this Job?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Ship synthetic fixture articles under tests/ for the automated tests; thresholds ship as the uncalibrated defaults already in settings.yaml; your real articles and any labeling happen after this Job (Phase 4 per the roadmap)."
+        },
+        {
+          "key": "B",
+          "text": "You provide your real Medium markdown corpus before implementation starts; tests run against a sanitized committed subset; calibration still deferred."
+        },
+        {
+          "key": "C",
+          "text": "Fixtures for tests now, and you drop real articles into articles/ during the Job for a manual smoke run."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Automated tests need a committed, deterministic corpus; your real articles are not in the repo and may contain private content, and the roadmap already defers calibration to Phase 4."
+      }
+    },
+    {
+      "id": "test-strategy",
+      "round": 1,
+      "title": "Test strategy vs. model downloads",
+      "body": "Stages 4-5 depend on spaCy en_core_web_sm and MiniLM, and downloading models in every test run is slow and network-dependent. How should the test suite be structured?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Fast unit/integration tests use fixture articles, a blank spaCy pipeline plus EntityRuler (no model download), and deterministic fake embeddings; one opt-in slow-marked integration test runs the real models end to end."
+        },
+        {
+          "key": "B",
+          "text": "All tests run the real downloaded models (slow, network-dependent, ~100MB first-run downloads)."
+        },
+        {
+          "key": "C",
+          "text": "Only pure-logic unit tests (parser, chunker, normalization); no pipeline-level integration test in this Job."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Keeps the suite fast, deterministic, and CI-friendly while the opt-in marker still proves the real-model path before hand-off."
+      }
+    },
+    {
+      "id": "model-provisioning",
+      "round": 1,
+      "title": "Model download policy and version pinning",
+      "body": "First run needs en_core_web_sm and all-MiniLM-L6-v2 (~90MB, plus PyTorch CPU pulled in by sentence-transformers) downloaded from the network; the spec is offline-first at runtime but not at provisioning time. Is that acceptable, and how strictly should versions be pinned?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Accept one-time downloads; pin exact versions in pyproject (spacy, sentence-transformers, numpy, etc.) and add en_core_web_sm via its pinned wheel URL; document the one-time setup in README."
+        },
+        {
+          "key": "B",
+          "text": "Accept downloads but keep the current loose, unpinned version ranges."
+        },
+        {
+          "key": "C",
+          "text": "Vendor the models into the repo so no network is ever needed (large binaries in git)."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Reproducible environments without committing 100MB+ binaries; offline-first reasonably applies to runtime, not first provisioning."
+      }
+    },
+    {
+      "id": "incremental-embeddings",
+      "round": 1,
+      "title": "Incremental embedding storage and processing_version",
+      "body": "chunks.embedding_index points into embeddings.npy, but adding, removing, or re-chunking an article shifts row positions and the spec does not define how the matrix evolves. It also does not define what bumps processing_version (the full-reprocessing trigger). Which scheme should v1 use?",
+      "options": [
+        {
+          "key": "A",
+          "text": "Rebuild-and-repoint: each run rebuilds the matrix in canonical (article, position) order with fresh contiguous indices; unchanged chunks reuse cached vectors keyed by (content hash, model version) so only changed articles are re-encoded; processing_version is a manual constant (e.g. 'v1') in settings.yaml, bumped when schema, models, or rules change."
+        },
+        {
+          "key": "B",
+          "text": "Append-only matrix with tombstones for deleted chunks; indices never move but rows accumulate."
+        },
+        {
+          "key": "C",
+          "text": "Re-embed everything on every run (simplest; ignores the incremental hashing the spec centers on)."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Stays correct when chunk sets change (b drifts with deletions), preserves the incremental optimization the spec is built around (c wastes it), and a manual version bump gives an explicit, explainable invalidation trigger."
+      }
+    },
+    {
+      "id": "confirm-shared-understanding",
+      "round": 1,
+      "title": "Confirm shared understanding",
+      "body": "This round's frontier covers scope, CLI surface, RELATED_TO synthesis, article similarity aggregation, export layout, tag handling, corpus/evaluation data, test strategy, model provisioning, and incremental embedding storage. Answering each card settles the round; glossary and ADR updates from the answers will be written only to CONTEXT.md and docs/adr on the Branch before the Spec is drafted. Do you confirm this shared understanding as the basis for implementation?",
+      "options": [
+        {
+          "key": "A",
+          "text": "CONFIRMED: proceed on my chosen options (or your recommendations where I have no preference)."
+        },
+        {
+          "key": "B",
+          "text": "CORRECTIONS: I will describe the changes before anything proceeds."
+        }
+      ],
+      "rec": {
+        "option": "A",
+        "why": "Every decision above has an explicit recommendation you can override individually; confirming simply locks the set as answered."
+      }
+    }
+  ]
+}
