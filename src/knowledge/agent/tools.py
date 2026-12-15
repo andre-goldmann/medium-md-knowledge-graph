@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..export.obsidian import find_article
+from ..export.article_lookup import find_article
 from ..graph.traversal import find_path, search_entry_point
 from ..settings import Settings
 from ..storage import database

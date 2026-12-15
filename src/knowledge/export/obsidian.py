@@ -8,30 +8,26 @@ Generated files never touch the source articles directory.
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 from pathlib import Path
 
 from ..storage.database import ArticleRow, list_articles
-from .slugs import allocate_unique_slug
-
-_SLUG_RE = re.compile(r"[^a-z0-9]+")
-
-
-def slugify(text: str) -> str:
-    """Obsidian-friendly slug: lowercase alphanumeric words joined by dashes."""
-    return _SLUG_RE.sub("-", text.strip().lower()).strip("-") or "untitled"
+from .article_lookup import find_article
+from .slugs import allocate_unique_slug, article_stem, slugify
+from .validation import ensure_export_paths_safe
+from .wiki_targets import article_wiki_targets, concept_filename_map
 
 
-def article_stem(path: str) -> str:
-    return Path(path).stem
-
-
-def _article_titles(conn: sqlite3.Connection) -> dict[int, ArticleRow]:
+def article_row_map(conn: sqlite3.Connection) -> dict[int, ArticleRow]:
     return {article.id: article for article in list_articles(conn)}
 
 
-def render_concept_page(conn: sqlite3.Connection, concept_row: sqlite3.Row) -> str:
+def render_concept_page(
+    conn: sqlite3.Connection,
+    concept_row: sqlite3.Row,
+    *,
+    article_targets: dict[int, str],
+) -> str:
     aliases = [
         row["alias"]
         for row in conn.execute(
@@ -63,41 +59,74 @@ def render_concept_page(conn: sqlite3.Connection, concept_row: sqlite3.Row) -> s
     lines.append("## Articles")
     if articles:
         for article in articles:
-            lines.append(
-                f"- [[{article_stem(article['path'])}|{article['title'] or article['path']}]]"
-            )
+            target = article_targets.get(int(article["id"]), article_stem(article["path"]))
+            lines.append(f"- [[{target}|{article['title'] or article['path']}]]")
     else:
         lines.append("- No articles mention this concept yet.")
     lines.append("")
     return "\n".join(lines)
 
 
-def write_concept_pages(conn: sqlite3.Connection, concepts_dir: str | Path) -> list[Path]:
+def write_concept_pages(
+    conn: sqlite3.Connection,
+    concepts_dir: str | Path,
+    *,
+    articles_dir: Path | None = None,
+) -> list[Path]:
     """Write one Obsidian concept page per concept, returning written paths.
 
     Distinct concept names that slugify identically (e.g. "C" and "C++") get
     a numeric suffix so one page can never overwrite another.
     """
     concepts_dir = Path(concepts_dir)
+    if articles_dir is not None:
+        ensure_export_paths_safe(Path(articles_dir), concepts_dir)
     concepts_dir.mkdir(parents=True, exist_ok=True)
+    concept_rows = conn.execute("SELECT * FROM concepts ORDER BY name").fetchall()
+    concept_files = concept_filename_map(concept_rows)
+    article_targets = article_wiki_targets(list_articles(conn))
     written: list[Path] = []
-    used: set[str] = set()
-    for row in conn.execute("SELECT * FROM concepts ORDER BY name").fetchall():
-        name = allocate_unique_slug(slugify(row["name"]), used)
-        page = concepts_dir / f"{name}.md"
-        page.write_text(render_concept_page(conn, row), encoding="utf-8")
+    for row in concept_rows:
+        page = concepts_dir / f"{concept_files[int(row['id'])]}.md"
+        page.write_text(
+            render_concept_page(conn, row, article_targets=article_targets),
+            encoding="utf-8",
+        )
         written.append(page)
     return written
 
 
-def _wiki_link(article: ArticleRow) -> str:
+def _wiki_link(article: ArticleRow, article_targets: dict[int, str]) -> str:
     display = article.title or article.path
-    return f"[[{article_stem(article.path)}|{display}]]"
+    target = article_targets.get(article.id, article_stem(article.path))
+    return f"[[{target}|{display}]]"
+
+
+def _export_link_context(conn: sqlite3.Connection) -> tuple[dict[int, str], dict[str, str]]:
+    articles = list_articles(conn)
+    concept_rows = conn.execute("SELECT * FROM concepts ORDER BY name").fetchall()
+    concept_files = concept_filename_map(concept_rows)
+    slug_by_name = {row["name"]: concept_files[int(row["id"])] for row in concept_rows}
+    return article_wiki_targets(articles), slug_by_name
 
 
 def render_related_report(conn: sqlite3.Connection, article: ArticleRow, top_n: int) -> str:
+    article_targets, concept_slug_by_name = _export_link_context(conn)
+    return _render_related_report(
+        conn, article, top_n, article_targets=article_targets, concept_slug_by_name=concept_slug_by_name
+    )
+
+
+def _render_related_report(
+    conn: sqlite3.Connection,
+    article: ArticleRow,
+    top_n: int,
+    *,
+    article_targets: dict[int, str],
+    concept_slug_by_name: dict[str, str],
+) -> str:
     """Render the ranked, evidence-cited related-article report for one article."""
-    articles = _article_titles(conn)
+    articles = article_row_map(conn)
     related = conn.execute(
         """
         SELECT source_id, target_id, score, evidence
@@ -131,16 +160,19 @@ def render_related_report(conn: sqlite3.Connection, article: ArticleRow, top_n: 
             kind = item.get("type")
             if kind == "EXPLICIT_LINK":
                 explicit.append(
-                    f"{rank}. {_wiki_link(other)} — score {score} — "
+                    f"{rank}. {_wiki_link(other, article_targets)} — score {score} — "
                     f"{item.get('link_type', 'link')} \"{item.get('label', '')}\" -> {item.get('target', '')}"
                 )
             elif kind == "SHARED_CONCEPT":
+                concept_name = item.get("concept", "")
+                slug = concept_slug_by_name.get(concept_name, slugify(concept_name))
                 shared.append(
-                    f"{rank}. {_wiki_link(other)} — score {score} — shares concept [[{slugify(item['concept'])}|{item['concept']}]]"
+                    f"{rank}. {_wiki_link(other, article_targets)} — score {score} — "
+                    f"shares concept [[{slug}|{concept_name}]]"
                 )
             elif kind == "SEMANTIC_SIMILARITY":
                 passages.append(
-                    f"{rank}. {_wiki_link(other)} — score {score} — "
+                    f"{rank}. {_wiki_link(other, article_targets)} — score {score} — "
                     f"\"{item.get('source_section', '')}\" <-> \"{item.get('target_section', '')}\" "
                     f"(similarity {item.get('score', 0):.2f})"
                 )
@@ -185,41 +217,38 @@ def _report_filenames(articles: list[ArticleRow]) -> dict[int, str]:
     return names
 
 
-def write_related_reports(conn: sqlite3.Connection, export_dir: str | Path, top_n: int) -> list[Path]:
+def write_related_reports(
+    conn: sqlite3.Connection,
+    export_dir: str | Path,
+    top_n: int,
+    *,
+    articles_dir: Path | None = None,
+) -> list[Path]:
     """Write export/related/<article-slug>.md for every article."""
     export_dir = Path(export_dir)
+    if articles_dir is not None:
+        ensure_export_paths_safe(Path(articles_dir), export_dir)
     export_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     articles = list_articles(conn)
     filenames = _report_filenames(articles)
+    article_targets = article_wiki_targets(articles)
+    concept_rows = conn.execute("SELECT * FROM concepts ORDER BY name").fetchall()
+    concept_files = concept_filename_map(concept_rows)
+    concept_slug_by_name = {
+        row["name"]: concept_files[int(row["id"])] for row in concept_rows
+    }
     for article in articles:
         page = export_dir / f"{filenames[article.id]}.md"
-        page.write_text(render_related_report(conn, article, top_n), encoding="utf-8")
+        page.write_text(
+            _render_related_report(
+                conn,
+                article,
+                top_n,
+                article_targets=article_targets,
+                concept_slug_by_name=concept_slug_by_name,
+            ),
+            encoding="utf-8",
+        )
         written.append(page)
     return written
-
-
-def find_article(conn: sqlite3.Connection, query: str) -> ArticleRow | None:
-    """Locate an article by id, relative path, unique file stem, or exact title.
-
-    A stem matching several articles resolves to none of them: the caller is
-    sent to the relative path or the exact title instead of an arbitrary pick.
-    """
-    articles = list_articles(conn)
-    stripped = query.strip()
-    if stripped.isdigit():
-        target_id = int(stripped)
-        for article in articles:
-            if article.id == target_id:
-                return article
-    lowered = stripped.lower()
-    for article in articles:
-        if article.path.lower() == lowered:
-            return article
-    stem_matches = [a for a in articles if article_stem(a.path).lower() == lowered]
-    if len(stem_matches) == 1:
-        return stem_matches[0]
-    for article in articles:
-        if article.title and article.title.lower() == lowered:
-            return article
-    return None

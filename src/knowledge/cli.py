@@ -15,12 +15,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from .export.obsidian import (
-    find_article,
-    render_related_report,
-    write_concept_pages,
-    write_related_reports,
-)
+from .export.article_lookup import find_article
+from .export.obsidian import render_related_report, write_concept_pages, write_related_reports
 from .graph.builder import export_related_dir, run_pipeline
 from .ingestion.chunker import PretrainedTokenizer
 from .settings import load_settings

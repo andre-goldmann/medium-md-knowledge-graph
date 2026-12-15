@@ -1,5 +1,20 @@
 """Collision-safe slug allocation for export filenames."""
 
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def slugify(text: str) -> str:
+    return _SLUG_RE.sub("-", text.strip().lower()).strip("-") or "untitled"
+
+
+def article_stem(path: str) -> str:
+    return Path(path).stem
+
 
 def allocate_unique_slug(
     base: str,
