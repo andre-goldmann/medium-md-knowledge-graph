@@ -1,0 +1,145 @@
+"""Stage 4: concept and entity extraction."""
+
+import pytest
+import spacy
+
+from knowledge.extraction.concepts import extract_candidate_mentions, propose_candidates
+from knowledge.extraction.entities import build_nlp, extract_concept_mentions
+from knowledge.extraction.normalization import normalize_label, strip_markdown
+from knowledge.graph.builder import run_pipeline
+from knowledge.settings import ExtractionSettings
+from knowledge.storage import database
+
+ARTICLE_A = "building-event-driven-microservices.md"
+
+
+def test_ruler_matches_names_and_aliases(nlp, alias_index):
+    text = "We pair Kafka with Postgres and K8s, guided by DDD and EDA."
+    mentions = extract_concept_mentions([text], nlp, alias_index)
+    assert mentions[0] == {
+        "Apache Kafka": 1,
+        "PostgreSQL": 1,
+        "Kubernetes": 1,
+        "Domain-Driven Design": 1,
+        "Event-Driven Architecture": 1,
+    }
+
+
+def test_ruler_matches_hyphenated_names(nlp, alias_index):
+    mentions = extract_concept_mentions(
+        ["Domain-Driven Design and Event-Driven Architecture"], nlp, alias_index
+    )
+    assert mentions[0] == {"Domain-Driven Design": 1, "Event-Driven Architecture": 1}
+
+
+def test_entity_ruler_inserted_before_ner_with_overwrite(vocabulary):
+    try:
+        base = spacy.load("en_core_web_sm")
+    except OSError:
+        pytest.skip("en_core_web_sm is not provisioned")
+    pipeline = build_nlp(ExtractionSettings(), vocabulary, base_nlp=base)
+    assert "entity_ruler" in pipeline.pipe_names
+    assert pipeline.pipe_names.index("entity_ruler") < pipeline.pipe_names.index("ner")
+    assert pipeline.get_pipe("entity_ruler").overwrite is True
+
+
+def test_strip_markdown_removes_markup_and_code():
+    stripped = strip_markdown(
+        "## Head\n\n**Bold** and [linked](https://x.y) text.\n\n```py\ncode()\n```\n\n- item one\n> quoted"
+    )
+    assert "Bold and linked text." in stripped
+    assert "code()" not in stripped
+    assert "```" not in stripped
+    assert "https://x.y" not in stripped
+
+
+def test_alias_normalization(alias_index):
+    assert alias_index[normalize_label("Kafka")] == "Apache Kafka"
+    assert alias_index[normalize_label("k8s")] == "Kubernetes"
+    assert alias_index[normalize_label("Postgres")] == "PostgreSQL"
+    assert alias_index[normalize_label("DDD")] == "Domain-Driven Design"
+    assert alias_index[normalize_label("event-driven-architecture")] == "Event-Driven Architecture"
+
+
+def test_noun_phrase_candidates_pass_filters(nlp, alias_index):
+    texts = [
+        "Kafka handles the event flow.",
+        "Kafka handles the event flow.",
+        "The release pipeline ships nightly snapshots.",
+        "A release pipeline ships nightly snapshots today.",
+    ]
+    candidates = propose_candidates(texts, nlp, alias_index, max_candidates=10)
+    names = [candidate.name for candidate in candidates]
+    assert "kafka" not in names  # known vocabulary never becomes a candidate
+    assert "release pipeline ships" in names
+    by_name = {candidate.name: candidate for candidate in candidates}
+    assert by_name["release pipeline ships"].frequency == 2
+
+
+def test_candidate_cap_is_respected(nlp, alias_index):
+    texts = ["alpha beta gamma delta epsilon zeta eta theta", "alpha beta gamma delta epsilon zeta eta theta"]
+    candidates = propose_candidates(texts, nlp, alias_index, max_candidates=2)
+    assert len(candidates) <= 2
+
+
+def test_candidate_mentions_are_per_chunk(nlp, alias_index):
+    texts = [
+        "The release pipeline ships nightly snapshots.",
+        "A release pipeline ships nightly snapshots today.",
+    ]
+    _, per_text = extract_candidate_mentions(texts, nlp, alias_index, 10)
+    assert per_text[0].get("release pipeline ships") == 1
+    assert per_text[1].get("release pipeline ships") == 1
+
+
+def test_pipeline_stores_approved_and_candidate_concepts(
+    settings, corpus, nlp, fake_encode, tokenizer
+):
+    run_stats = run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    assert run_stats.candidate_concepts > 0
+    conn = database.connect(settings.paths.database_path)
+    try:
+        ruler_names = {
+            row["name"]
+            for row in conn.execute(
+                "SELECT DISTINCT c.name FROM chunk_concepts cc"
+                " JOIN concepts c ON c.id = cc.concept_id WHERE cc.method = 'spacy_entity_ruler'"
+            )
+        }
+        candidates = conn.execute(
+            "SELECT name, category, status FROM concepts WHERE status = 'candidate'"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert {
+        "Apache Kafka",
+        "Domain-Driven Design",
+        "Event-Driven Architecture",
+        "PostgreSQL",
+    } <= ruler_names
+    assert candidates
+    assert all(row["category"] == "candidate" for row in candidates)
+
+
+def test_frontmatter_tags_become_article_mentions(settings, corpus, nlp, fake_encode, tokenizer):
+    run_pipeline(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        rows = conn.execute(
+            "SELECT c.name FROM article_concepts ac"
+            " JOIN concepts c ON c.id = ac.concept_id"
+            " JOIN articles a ON a.id = ac.article_id"
+            " WHERE a.path = ? AND ac.method = 'frontmatter_tag'",
+            (ARTICLE_A,),
+        ).fetchall()
+        unmatched = conn.execute(
+            "SELECT COUNT(*) AS n FROM concepts WHERE name LIKE '%unmatched%'"
+        ).fetchone()["n"]
+    finally:
+        conn.close()
+    assert {row["name"] for row in rows} == {
+        "Microservices",
+        "Apache Kafka",
+        "Event-Driven Architecture",
+    }
+    assert unmatched == 0  # the unmatched tag stays inert

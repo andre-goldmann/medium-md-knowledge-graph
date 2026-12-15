@@ -1,0 +1,45 @@
+"""Settings loading from the repository config."""
+
+from pathlib import Path
+
+import pytest
+
+from knowledge.settings import load_settings
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_repository_config_loads_with_spec_defaults():
+    settings = load_settings(REPO_ROOT / "config" / "settings.yaml")
+    assert settings.paths.articles_dir == Path("articles")
+    assert settings.paths.concepts_dir == Path("concepts")
+    assert settings.paths.database_path == Path("data/knowledge.db")
+    assert settings.paths.embeddings_path == Path("data/embeddings.npy")
+    assert settings.paths.concepts_config == Path("config/concepts.yaml")
+    assert settings.chunking.target_tokens == 190
+    assert settings.chunking.overlap_tokens == 30
+    assert settings.chunking.max_tokens == 256
+    assert settings.chunking.min_tokens == 20
+    assert settings.extraction.spacy_model == "en_core_web_sm"
+    assert settings.extraction.max_candidate_noun_phrases == 20
+    assert settings.embeddings.model_name == "sentence-transformers/all-MiniLM-L6-v2"
+    assert settings.embeddings.device == "cpu"
+    assert settings.relationships.related_to.minimum_semantic_similarity == 0.75
+    assert settings.relationships.related_to.minimum_shared_concepts == 1
+    assert settings.relationships.similar_to.minimum_chunk_similarity == 0.5
+    assert settings.relationships.similar_to.minimum_article_similarity == 0.85
+    assert settings.relationships.top_k_chunk_matches == 3
+    assert settings.export.related_top_n == 10
+    assert settings.pipeline.processing_version == "v1"
+
+
+def test_unknown_yaml_keys_are_ignored(tmp_path):
+    config = tmp_path / "settings.yaml"
+    config.write_text(
+        "chunking:\n  target_tokens: 100\n  not_a_real_key: 42\npaths:\n  articles_dir: docs\n",
+        encoding="utf-8",
+    )
+    settings = load_settings(config)
+    assert settings.chunking.target_tokens == 100
+    assert settings.chunking.overlap_tokens == 30  # default preserved
+    assert settings.paths.articles_dir == Path("docs")

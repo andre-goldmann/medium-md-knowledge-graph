@@ -13,6 +13,11 @@ build/
 articles/*
 !articles/.gitkeep
 
+# Generated exports (concept pages keep the tracked .gitkeep only)
+export/
+concepts/*
+!concepts/.gitkeep
+
 # Runtime data artifacts
 data/*.db
 data/*.db-shm
