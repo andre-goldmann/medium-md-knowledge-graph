@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -14,6 +15,15 @@ def slugify(text: str) -> str:
 
 def article_stem(path: str) -> str:
     return Path(path).stem
+
+
+def colliding_article_stems(paths: Iterable[str]) -> set[str]:
+    """Lowercased article stems that appear more than once in ``paths``."""
+    counts: dict[str, int] = {}
+    for path in paths:
+        key = article_stem(path).lower()
+        counts[key] = counts.get(key, 0) + 1
+    return {stem for stem, count in counts.items() if count > 1}
 
 
 def allocate_unique_slug(
