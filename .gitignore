@@ -19,6 +19,7 @@ articles/*
 /concepts/*
 !/concepts/.gitkeep
 /vault/
+/vault-corrected/
 
 # Runtime data artifacts
 data/*.db
