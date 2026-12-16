@@ -5,7 +5,7 @@ matching is case-insensitive. The Idea report records which kind of hit each
 word was. Articles outside the filter are listed, ground no Idea, and never
 appear inside a Combination. A word that is neither a name nor an alias
 selects nothing, and so does a concept no Article mentions: the command
-says so, lists the Articles, and skips the model.
+says so, lists the Articles, and skips the Agent.
 """
 
 from __future__ import annotations

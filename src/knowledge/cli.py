@@ -10,9 +10,9 @@ Commands:
 - knowledge verify  runs the connection-validity suite of the two-suite
                     verifier on a labeled-pair benchmark against the stored
                     graph; exits 1 when the suite fails.
-- knowledge ideas  proposes product Ideas from the current graph via a
-                    configured local model; refuses when the graph is not
-                    current.
+- knowledge ideas  proposes product Ideas from the current graph by asking
+                    one Agent named on the command (--agent zai asks z.ai);
+                    refuses when the graph is not current.
 """
 
 from __future__ import annotations
@@ -84,12 +84,19 @@ def main(argv: list[str] | None = None) -> int:
 
     ideas_parser = subparsers.add_parser(
         "ideas",
-        help="Propose product Ideas from the current graph via a configured local model",
+        help="Propose product Ideas from the current graph by asking one Agent "
+        "named on the command (--agent zai asks z.ai through the pi CLI)",
+    )
+    ideas_parser.add_argument(
+        "--agent",
+        default="",
+        metavar="AGENT",
+        help="The Agent to ask for Ideas (required; accepted value: zai)",
     )
     ideas_parser.add_argument(
         "--force",
         action="store_true",
-        help="Call the model even when nothing is stale",
+        help="Ask the Agent even when nothing is stale",
     )
     ideas_parser.add_argument(
         "--concept",
@@ -117,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "verify":
             return _verify(settings, args.pairs)
         if args.command == "ideas":
-            return _ideas(settings, force=args.force, concepts=tuple(args.concepts))
+            return _ideas(settings, agent=args.agent, force=args.force, concepts=tuple(args.concepts))
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -251,10 +258,10 @@ def _verify(settings, pairs_path: str) -> int:
     return 0 if result is not None and result.passed else 1
 
 
-def _ideas(settings, *, force: bool = False, concepts: tuple[str, ...] = ()) -> int:
+def _ideas(settings, *, agent: str, force: bool = False, concepts: tuple[str, ...] = ()) -> int:
     from .ideas.run import run_ideas
 
-    return run_ideas(settings, force=force, concept_filter=concepts)
+    return run_ideas(settings, agent=agent, force=force, concept_filter=concepts)
 
 
 def _export(settings) -> int:

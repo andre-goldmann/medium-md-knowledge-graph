@@ -278,8 +278,7 @@ def write_config_file(settings: Settings) -> str:
         "export": {"related_top_n": settings.export.related_top_n},
         "pipeline": {"processing_version": settings.pipeline.processing_version},
         "ideas": {
-            "model_endpoint": settings.ideas.model_endpoint,
-            "model_name": settings.ideas.model_name,
+            "zai_model": settings.ideas.zai_model,
             "output_dir": str(settings.ideas.output_dir),
             "language": settings.ideas.language,
             "max_ideas": settings.ideas.max_ideas,

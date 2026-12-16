@@ -2,7 +2,7 @@
 
 A later run compares itself against this state — Article hashes, report
 language, processing version, Concept filter, and platform description — and
-skips the model when nothing differs and force was not set. Anything that
+skips the Agent when nothing differs and force was not set. Anything that
 changed makes the run stale and calls the model.
 """
 

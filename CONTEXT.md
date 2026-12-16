@@ -24,6 +24,10 @@ _Avoid_: idea report, report
 
 ### Ideas
 
+**Agent**:
+The hosted service asked to propose Ideas for one run. It is either z.ai or Grok.
+_Avoid_: model, endpoint, provider, Ollama, LM Studio
+
 **Idea**:
 A proposed new project, SaaS, feature, or MCP server, grounded in one or more Articles that were read. The proposal is its solution, monetization, target group, MVP scope, and effort. The Articles, Mentioned projects, and evidence it cites come from the graph.
 _Avoid_: concept, topic, article, mentioned project
@@ -37,7 +41,7 @@ The stored reading of one Article: a paraphrase, the problem, the approach, and 
 _Avoid_: summary, excerpt, article
 
 **Idea history**:
-The set of Idea names and short pitches already proposed.
+The set of Idea names and short pitches already proposed. Both Agents share the one set.
 _Avoid_: idea report
 
 **Combination**:
@@ -49,5 +53,5 @@ The mark on an Idea that would help the existing sales platform, about 25 Spring
 _Avoid_: stack match, framework coincidence
 
 **Idea report**:
-The human-readable account of the Ideas proposed in one run.
+The human-readable account of the Ideas proposed in one run. It names the Agent that was asked, once.
 _Avoid_: related-article report, report

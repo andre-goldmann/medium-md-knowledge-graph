@@ -4,7 +4,7 @@ A Concept name is an exact hit and an alias a close variant, case-insensitively,
 and the Idea report records which. Articles outside the filter are listed,
 ground no Idea, and never appear inside a Combination. A word that is neither
 a name nor an alias — or a concept no Article mentions — selects nothing:
-the command says so, lists the Articles, and skips the model. Changing the
+the command says so, lists the Articles, and skips the Agent. Changing the
 filter makes the run stale and calls the model, sending unchanged Articles
 as briefs and changed Articles in full.
 """
@@ -20,8 +20,6 @@ from knowledge.settings import IdeasSettings
 
 from corpus_constants import ARTICLE_A, ARTICLE_B, ARTICLE_C, ARTICLE_D
 
-ENDPOINT = "http://localhost:9999/v1"
-MODEL_NAME = "test-model"
 ALL_PATHS = sorted([ARTICLE_A, ARTICLE_B, ARTICLE_C, ARTICLE_D])
 
 
@@ -74,8 +72,6 @@ def _brief(path: str) -> dict:
 def ideas_settings(make_custom_settings):
     return lambda **kw: make_custom_settings(
         ideas=IdeasSettings(
-            model_endpoint=ENDPOINT,
-            model_name=MODEL_NAME,
             output_dir=make_custom_settings().paths.articles_dir.parent / "out",
             **kw,
         )
@@ -84,7 +80,11 @@ def ideas_settings(make_custom_settings):
 
 def _run(settings, client, *, concepts=(), force=False):
     return run_ideas(
-        settings, force=force, concept_filter=concepts, client_factory=lambda e, m: client
+        settings,
+        agent="zai",
+        force=force,
+        concept_filter=concepts,
+        client_factory=lambda agent: client,
     )
 
 
@@ -170,7 +170,7 @@ def test_unknown_filter_word_selects_nothing_and_skips_the_model(populated, idea
     assert "'typooo' matched no concept name or alias" in out
     assert "Articles in the graph:" in out
     assert f"- Building Event-Driven Microservices (`{ARTICLE_A}`)" in out
-    assert "The model was skipped and nothing was written." in out
+    assert "The Agent was skipped and nothing was written." in out
     assert client.calls == []
     assert not (settings.ideas.output_dir / artifacts.IDEAS_NAME).exists()
     assert not (settings.ideas.output_dir / artifacts.REPORT_NAME).exists()
@@ -186,7 +186,7 @@ def test_filter_word_matching_a_concept_no_article_mentions_skips_the_model(
     assert _run(settings, client, concepts=("Claude Code",)) == 0
     out = capsys.readouterr().out
     assert "matched concept(s) Claude Code that no Article mentions" in out
-    assert "The model was skipped and nothing was written." in out
+    assert "The Agent was skipped and nothing was written." in out
     assert client.calls == []
 
 
@@ -249,16 +249,16 @@ def test_ideas_command_concept_flag_via_cli(
     config = write_config_file(settings)
     fake = FakeClient(_model_response([_raw_idea("CLI Filtered", [ARTICLE_A])]))
 
-    class _FakeHttp:
-        def __init__(self, endpoint, model_name, timeout):
-            pass
+    class _FakePi:
+        def __init__(self, *, model, timeout):
+            assert model == "glm-5.4"
 
         def complete(self, system, user):
             return fake.complete(system, user)
 
-    monkeypatch.setattr(client_module, "HttpModelClient", _FakeHttp)
+    monkeypatch.setattr(client_module, "PiClient", _FakePi)
 
-    assert cli.main(["--config", str(config), "ideas", "--concept", "kafka"]) == 0
+    assert cli.main(["--config", str(config), "ideas", "--agent", "zai", "--concept", "kafka"]) == 0
     report = (settings.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
     assert "'kafka' matched the concept Apache Kafka via alias (close variant)" in report
     assert "CLI Filtered" in report

@@ -87,14 +87,12 @@ traversal:
 features:
   phase4_agent_tools: false
 
-# The ideas command: propose product Ideas from the current graph via a
-# configured local model (OpenAI-compatible chat completions). No model name
-# is baked in; both settings are required before any Article text is sent.
+# The ideas command asks one Agent named on the command (--agent zai asks
+# z.ai through the installed pi CLI). There is no local endpoint to
+# configure; leftover keys from an old config are ignored.
 ideas:
-  # Local endpoint, e.g. http://localhost:11434/v1 or http://localhost:1234/v1.
-  model_endpoint: ""
-  # The model to call, chosen by the developer (no default).
-  model_name: ""
+  # The z.ai model id pi is asked with (there is no --model flag).
+  zai_model: glm-5.4
   # Idea artifacts (idea-report.md, ideas.json, idea-history.json,
   # article-briefs.json, idea-run-state.json); never inside the articles dir.
   output_dir: local-medium-out

@@ -7,7 +7,9 @@ each Combination, and everything the command dropped and why.
 
 Sections render only when they carry content: a first run shows no removed
 Articles and no Concept filter, a filtered run lists what the filter left
-out, and a run whose library is empty says so and stops there.
+out, and a run whose library is empty says so and stops there. Every report
+names the Agent that was asked (or would have been asked) once, on the line
+directly under the title.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from .model import FilterHit, Idea, PairEvidence
 class ReportData:
     """Everything one report renders."""
 
+    agent: str = ""  # glossary name of the Agent asked this run
     articles: tuple[tuple[str, str], ...] = ()  # (path, title) read this run
     published: tuple[Idea, ...] = ()
     dropped: tuple[tuple[str, str], ...] = ()
@@ -33,13 +36,16 @@ class ReportData:
     over_cap: int = 0
 
 
-def render_no_articles_report() -> str:
+def render_no_articles_report(agent_label: str) -> str:
     """The report for a current graph that holds no Articles."""
-    return "# Idea Report\n\nNo Articles were found.\n"
+    return f"# Idea Report\nAgent: {agent_label}\n\nNo Articles were found.\n"
 
 
 def render_report(data: ReportData) -> str:
-    lines: list[str] = ["# Idea Report", ""]
+    lines: list[str] = ["# Idea Report"]
+    if data.agent:
+        lines.append(f"Agent: {data.agent}")
+    lines.append("")
 
     if not data.articles:
         lines.append("No Articles were found.")

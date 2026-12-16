@@ -1,9 +1,9 @@
 """The ideas command: staleness, briefs, and the Idea history.
 
-A second run with nothing stale skips the model and rewrites nothing. Any
+A second run with nothing stale skips the Agent and rewrites nothing. Any
 change — an added, removed, or changed Article, the report language, the
 processing version, the platform description, later the Concept filter —
-makes the run stale and calls the model, sending changed Articles in full
+makes the run stale and asks the Agent, sending changed Articles in full
 and unchanged Articles as their stored briefs. Names already in the Idea
 history are omitted, an overlap that adds an Article or a Mentioned project
 is renamed and pointed at the earlier Idea, and deleting a name from the
@@ -20,8 +20,6 @@ from knowledge.settings import IdeasSettings, PipelineSettings
 
 from corpus_constants import ARTICLE_A, ARTICLE_B, ARTICLE_C, ARTICLE_D
 
-ENDPOINT = "http://localhost:9999/v1"
-MODEL_NAME = "test-model"
 ALL_ARTICLES = sorted([ARTICLE_A, ARTICLE_B, ARTICLE_C, ARTICLE_D])
 
 
@@ -82,8 +80,6 @@ def _briefs_for(paths, paraphrase_prefix="Reading of"):
 def ideas_settings(make_custom_settings):
     def factory(*, pipeline: PipelineSettings | None = None, **kw):
         options = {
-            "model_endpoint": ENDPOINT,
-            "model_name": MODEL_NAME,
             "output_dir": make_custom_settings().paths.articles_dir.parent / "out",
         }
         options.update(kw)
@@ -96,7 +92,7 @@ def ideas_settings(make_custom_settings):
 
 
 def _run(settings, client, *, force: bool = False):
-    return run_ideas(settings, force=force, client_factory=lambda e, m: client)
+    return run_ideas(settings, agent="zai", force=force, client_factory=lambda agent: client)
 
 
 def _first_run(settings, ideas=None):

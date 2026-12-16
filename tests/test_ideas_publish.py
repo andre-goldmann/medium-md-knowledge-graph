@@ -1,11 +1,10 @@
 """The ideas command: publishing the first Idea report from a current graph.
 
-A current graph plus a configured local model produce the three artifacts —
-the Idea report, the Ideas from that run, and the Idea history. The model's
-output is data: Ideas citing Articles the model was not given are dropped,
-invented repository URLs are rejected, and a missing endpoint, a missing
-model name, an unreachable model, or an unusable response all fail without
-writing anything.
+A current graph plus a named Agent produce the three artifacts — the Idea
+report, the Ideas from that run, and the Idea history. The Agent's output
+is data: Ideas citing Articles the Agent was not given are dropped, invented
+repository URLs are rejected, and a failed ask or an unusable response all
+fail without writing anything.
 """
 
 import json
@@ -18,13 +17,11 @@ from knowledge.settings import IdeasSettings
 
 from corpus_constants import ARTICLE_A, ARTICLE_B
 
-ENDPOINT = "http://localhost:9999/v1"
-MODEL_NAME = "test-model"
 EDA_URL = "https://example.com/eda"  # a URL that appears in ARTICLE_A's text
 
 
 class FakeClient:
-    """Stands in for the local model: records the prompts, returns a canned
+    """Stands in for the Agent: records the prompts, returns a canned
     response or raises."""
 
     def __init__(self, response: str | None = None, error: Exception | None = None):
@@ -68,8 +65,6 @@ def _raw_idea(name: str, articles: list[str], **overrides) -> dict:
 def ideas_settings(make_custom_settings):
     def factory(**kw):
         options = {
-            "model_endpoint": ENDPOINT,
-            "model_name": MODEL_NAME,
             "output_dir": make_custom_settings().paths.articles_dir.parent / "out",
         }
         options.update(kw)
@@ -79,7 +74,7 @@ def ideas_settings(make_custom_settings):
 
 
 def _run(settings, client):
-    return run_ideas(settings, client_factory=lambda endpoint, model: client)
+    return run_ideas(settings, agent="zai", client_factory=lambda agent: client)
 
 
 def test_first_run_publishes_report_ideas_and_history(populated, ideas_settings):
@@ -216,23 +211,9 @@ def test_duplicate_names_within_one_run_are_dropped(populated, ideas_settings):
     assert "duplicates the Idea 'Same Name' in this run" in report
 
 
-@pytest.mark.parametrize(
-    "missing,setting",
-    [(("model_name",), "ideas.model_name"), (("model_endpoint",), "ideas.model_endpoint")],
-)
-def test_missing_model_configuration_names_the_setting(populated, ideas_settings, missing, setting):
-    settings = ideas_settings(**{key: "" for key in missing})
-    client = FakeClient(_model_response([]))
-
-    with pytest.raises(RuntimeError) as excinfo:
-        _run(settings, client)
-    assert setting in str(excinfo.value)
-    assert "no Ideas were written" in str(excinfo.value)
-    assert not settings.ideas.output_dir.exists()
-    assert client.calls == []  # refused before any model call
-
-
-def test_unreachable_model_leaves_previous_artifacts_in_place(populated, ideas_settings):
+def test_failed_ask_leaves_previous_artifacts_in_place(populated, ideas_settings):
+    """A failed Agent call (unreachable, signed-out, timeout, crash) writes
+    nothing; the previous Idea report, Ideas, and Idea history stay."""
     settings = ideas_settings()
     out = settings.ideas.output_dir
     out.mkdir(parents=True)
@@ -242,16 +223,33 @@ def test_unreachable_model_leaves_previous_artifacts_in_place(populated, ideas_s
 
     client = FakeClient(
         error=RuntimeError(
-            f"The configured model endpoint '{ENDPOINT}' is unreachable: connection refused"
+            "pi exited with code 1 before completing; no Ideas were written. "
+            "The CLI said: not signed in"
         )
     )
 
     with pytest.raises(RuntimeError) as excinfo:
         _run(settings, client)
-    assert "unreachable" in str(excinfo.value)
+    assert "not signed in" in str(excinfo.value)
     assert (out / artifacts.REPORT_NAME).read_text(encoding="utf-8") == "# Idea Report\n\nprevious\n"
     assert (out / artifacts.IDEAS_NAME).read_text(encoding="utf-8") == '{"ideas": []}\n'
     assert (out / artifacts.HISTORY_NAME).read_text(encoding="utf-8") == '{"ideas": []}\n'
+
+
+def test_reply_with_surrounding_text_is_accepted(populated, ideas_settings):
+    """One JSON object with an ideas list is used even when extra prose
+    surrounds it."""
+    settings = ideas_settings()
+    payload = json.dumps({"ideas": [_raw_idea("Surrounded", [ARTICLE_A])]}, ensure_ascii=False)
+    client = FakeClient(
+        "Here are my proposals:\n\n" + payload + "\n\nHope this helps! Let me know."
+    )
+
+    assert _run(settings, client) == 0
+    ideas_payload = json.loads(
+        (settings.ideas.output_dir / artifacts.IDEAS_NAME).read_text(encoding="utf-8")
+    )
+    assert [idea["name"] for idea in ideas_payload["ideas"]] == ["Surrounded"]
 
 
 def test_unparseable_model_response_fails_without_writing(populated, ideas_settings):
@@ -286,19 +284,19 @@ def test_ideas_command_via_cli_publishes_artifacts(
 
     fake = FakeClient(_model_response([_raw_idea("CLI Idea", [ARTICLE_A])]))
 
-    class _FakeHttp:
-        def __init__(self, endpoint, model_name, timeout):
-            assert endpoint == ENDPOINT
-            assert model_name == MODEL_NAME
+    class _FakePi:
+        def __init__(self, *, model, timeout):
+            assert model == "glm-5.4"
+            assert timeout == settings.ideas.request_timeout_seconds
 
         def complete(self, system, user):
             return fake.complete(system, user)
 
-    monkeypatch.setattr(client_module, "HttpModelClient", _FakeHttp)
+    monkeypatch.setattr(client_module, "PiClient", _FakePi)
 
     from knowledge import cli
 
-    assert cli.main(["--config", str(config), "ideas"]) == 0
+    assert cli.main(["--config", str(config), "ideas", "--agent", "zai"]) == 0
     out = capsys.readouterr().out
     assert "Proposed 1 Idea(s) from 4 Article(s)" in out
     assert "Idea report:" in out

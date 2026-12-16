@@ -21,8 +21,6 @@ from knowledge.storage.records import ConceptStatus, ExtractionMethod
 
 from corpus_constants import ARTICLE_A, ARTICLE_B, ARTICLE_C, ARTICLE_D
 
-ENDPOINT = "http://localhost:9999/v1"
-MODEL_NAME = "test-model"
 VOCAB_METHOD = ExtractionMethod.VOCAB_MATCH.value
 
 
@@ -62,8 +60,6 @@ def _raw_idea(name: str, articles: list[str]) -> dict:
 def ideas_settings(make_custom_settings):
     return lambda **kw: make_custom_settings(
         ideas=IdeasSettings(
-            model_endpoint=ENDPOINT,
-            model_name=MODEL_NAME,
             output_dir=make_custom_settings().paths.articles_dir.parent / "out",
             **kw,
         )
@@ -71,7 +67,7 @@ def ideas_settings(make_custom_settings):
 
 
 def _run(settings, client):
-    return run_ideas(settings, client_factory=lambda e, m: client)
+    return run_ideas(settings, agent="zai", client_factory=lambda agent: client)
 
 
 def _published(settings):

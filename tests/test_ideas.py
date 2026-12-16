@@ -2,9 +2,10 @@
 
 `knowledge ideas` never re-ingests: it proposes Ideas only from a graph that
 matches the Articles on disk. A missing database, a path or hash mismatch,
-or a processing-version mismatch refuses the run without writing anything;
-a current empty library writes an Idea report that says no Articles were
-found and skips the model.
+or a processing-version mismatch refuses the run without writing anything —
+the currency error even when --agent is also missing or unknown; a current
+empty library writes an Idea report that says no Articles were found (and
+names the Agent) and skips the ask.
 """
 
 import pytest
@@ -121,15 +122,62 @@ def test_current_empty_graph_writes_no_articles_report(
     settings.paths.articles_dir.mkdir(parents=True, exist_ok=True)
     run_pipeline_fn(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
 
-    assert cli.main(["--config", str(config_file), "ideas"]) == 0
+    assert cli.main(["--config", str(config_file), "ideas", "--agent", "zai"]) == 0
     out = capsys.readouterr().out
     assert "No Articles were found" in out
     report = settings.ideas.output_dir / artifacts.REPORT_NAME
     assert report.exists()
-    assert "No Articles were found." in report.read_text(encoding="utf-8")
-    # No model is configured; the run skipped it and wrote no other artifacts.
+    text = report.read_text(encoding="utf-8")
+    assert text.splitlines()[0] == "# Idea Report"
+    assert text.splitlines()[1] == "Agent: z.ai"
+    assert text.count("Agent: z.ai") == 1
+    assert "No Articles were found." in text
+    # The ask was skipped; the run wrote no other artifacts.
     assert not (settings.ideas.output_dir / artifacts.IDEAS_NAME).exists()
     assert not (settings.ideas.output_dir / artifacts.RUN_STATE_NAME).exists()
+
+
+def test_empty_graph_with_missing_agent_still_refuses(
+    settings, config_file, run_pipeline_fn, nlp, fake_encode, tokenizer, capsys
+):
+    """--agent is required even when the graph is current but empty."""
+    settings.paths.articles_dir.mkdir(parents=True, exist_ok=True)
+    run_pipeline_fn(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+
+    assert cli.main(["--config", str(config_file), "ideas"]) == 1
+    err = capsys.readouterr().err
+    assert "--agent" in err
+    assert "zai" in err
+    assert "No Ideas were written" in err
+    assert not settings.ideas.output_dir.exists()
+
+
+@pytest.mark.parametrize("agent", ["", "grok", "ollama"])
+def test_missing_or_unknown_agent_refuses_before_any_ask(
+    populated_with_ideas, article_snapshot, capsys, agent
+):
+    """A missing or unknown --agent (including grok, not available yet)
+    refuses before any completion: it names zai as the accepted value, says
+    that no Ideas were written, and leaves previous artifacts in place."""
+    settings, config_file = populated_with_ideas
+    out = _write_previous_artifacts(settings)
+    before = article_snapshot(settings)
+
+    argv = ["--config", str(config_file), "ideas"]
+    if agent:
+        argv += ["--agent", agent]
+    assert cli.main(argv) == 1
+    err = capsys.readouterr().err
+    assert "zai" in err
+    assert "No Ideas were written" in err
+    if agent:
+        assert f"Unknown Agent '{agent}'" in err
+    # Previous artifacts stay exactly as they were; no Agent was asked.
+    assert (out / artifacts.REPORT_NAME).read_text(encoding="utf-8") == "# Idea Report\n\nprevious\n"
+    assert (out / artifacts.IDEAS_NAME).exists()
+    assert (out / artifacts.HISTORY_NAME).exists()
+    assert not (out / artifacts.RUN_STATE_NAME).exists()
+    assert article_snapshot(settings) == before
 
 
 @pytest.mark.parametrize("subdir", ["", "nested"])

@@ -1,13 +1,12 @@
 """The model pass of an ideas run.
 
 One pass decides staleness against the last successful run: when nothing
-changed and force was not set, the model is skipped and every previous
+changed and force was not set, the Agent is skipped and every previous
 artifact stays as it was. Otherwise the run sends each changed Article in
-full and each unchanged Article as its stored brief, calls the configured
-local model, validates the response against the graph, applies the Idea
-history, and writes the artifacts. Nothing is written until the model call
-and the validation have succeeded, so a failure leaves every previous
-artifact in place.
+full and each unchanged Article as its stored brief, asks the named Agent
+once, validates the response against the graph, applies the Idea history,
+and writes the artifacts. Nothing is written until the Agent's answer is
+validated, so a failure leaves every previous artifact in place.
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ def run_model_pass(
     *,
     output_dir: Path,
     currency: GraphCurrency,
+    agent: str,
     force: bool = False,
     concept_filter: tuple[str, ...] = (),
     client_factory=None,
@@ -54,7 +54,7 @@ def run_model_pass(
         print(
             "No new Ideas were generated: nothing changed since the last idea run "
             "(Articles, report language, processing version, Concept filter, "
-            "platform description). Use --force to call the model anyway."
+            "platform description). Use --force to ask the Agent anyway."
         )
         return 0
 
@@ -84,9 +84,9 @@ def run_model_pass(
         concept_filter_result.eligible_article_paths if concept_filter else None
     )
 
-    from .client import build_client
+    from .client import agent_label, build_client
 
-    client = build_client(settings, client_factory)
+    client = build_client(settings, agent=agent, client_factory=client_factory)
 
     stored_briefs = briefs_module.load_briefs(output_dir)
     history = history_module.load_history(output_dir)
@@ -173,6 +173,7 @@ def run_model_pass(
     artifacts.report_path(output_dir).write_text(
         render_report(
             ReportData(
+                agent=agent_label(agent),
                 articles=tuple((path, titles[path]) for path in sorted(titles)),
                 published=published,
                 dropped=dropped,
@@ -231,7 +232,7 @@ def _report_empty_filter(filter_result, articles) -> None:
     print("Articles in the graph:")
     for article in articles:
         print(f"- {article.title or article.path} (`{article.path}`)")
-    print("The model was skipped and nothing was written.")
+    print("The Agent was skipped and nothing was written.")
 
 
 def _full_text_paths(

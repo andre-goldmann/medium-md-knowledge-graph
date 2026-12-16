@@ -129,16 +129,16 @@ class FeaturesSettings:
 
 @dataclass(frozen=True)
 class IdeasSettings:
-    """The ideas command: a configured local model proposes product Ideas
-    grounded in the current graph.
+    """The ideas command: one named Agent proposes product Ideas grounded in
+    the current graph.
 
-    No model name is baked in: the developer configures endpoint and model.
-    A missing endpoint or model name makes the command refuse before any
-    Article text is sent.
+    The Agent is named on the command (--agent; accepted value: ``zai``).
+    z.ai is asked through the installed ``pi`` CLI with the model id below —
+    there is no local endpoint and no local model name to configure, and
+    leftover keys from an old config are ignored.
     """
 
-    model_endpoint: str = ""  # local OpenAI-compatible base URL, e.g. http://localhost:11434/v1
-    model_name: str = ""  # chosen by the developer; empty refuses the run
+    zai_model: str = "glm-5.4"  # the z.ai model id pi is asked with
     output_dir: Path = Path("local-medium-out")
     language: str = "en"  # report language: "en" or "de"
     max_ideas: int = 15

@@ -19,10 +19,6 @@ from knowledge.settings import IdeasSettings
 
 from corpus_constants import ARTICLE_A, ARTICLE_B, ARTICLE_C
 
-ENDPOINT = "http://localhost:9999/v1"
-MODEL_NAME = "test-model"
-
-
 class FakeClient:
     def __init__(self, response: str):
         self.response = response
@@ -61,8 +57,6 @@ def _raw_idea(name: str, articles: list[str], rating: int = 4, **overrides) -> d
 def ideas_settings(make_custom_settings):
     return lambda **kw: make_custom_settings(
         ideas=IdeasSettings(
-            model_endpoint=ENDPOINT,
-            model_name=MODEL_NAME,
             output_dir=make_custom_settings().paths.articles_dir.parent / "out",
             **kw,
         )
@@ -119,7 +113,7 @@ def test_engine_orders_and_caps_published_ideas(populated, ideas_settings):
     ]
     client = FakeClient(_model_response(raw))
 
-    assert run_ideas(settings, client_factory=lambda e, m: client) == 0
+    assert run_ideas(settings, agent="zai", client_factory=lambda agent: client) == 0
 
     ideas_payload = json.loads(
         (settings.ideas.output_dir / artifacts.IDEAS_NAME).read_text(encoding="utf-8")
@@ -149,7 +143,7 @@ def test_platform_fit_is_marked_and_leaves_the_rating_unchanged(populated, ideas
     ]
     client = FakeClient(_model_response(raw))
 
-    assert run_ideas(settings, client_factory=lambda e, m: client) == 0
+    assert run_ideas(settings, agent="zai", client_factory=lambda agent: client) == 0
 
     ideas_payload = json.loads(
         (settings.ideas.output_dir / artifacts.IDEAS_NAME).read_text(encoding="utf-8")
@@ -180,6 +174,6 @@ def test_platform_description_reaches_the_model(populated, ideas_settings):
     )
     client = FakeClient(_model_response([_raw_idea("Any", [ARTICLE_A])]))
 
-    assert run_ideas(settings, client_factory=lambda e, m: client) == 0
+    assert run_ideas(settings, agent="zai", client_factory=lambda agent: client) == 0
     system, _ = client.calls[0]
     assert "a platform of one Go service and one Svelte frontend" in system
