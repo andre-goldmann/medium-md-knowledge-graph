@@ -34,6 +34,10 @@ ONLY in the provided articles. Rules:
 - Leave out facts the articles do not state (star counts, repositories they
   never mention).
 - Do not reuse a name from `idea_history`; propose a clearly different name.
+- For every article sent with full text, also return a brief: an object with
+  `path`, `paraphrase` (restate that article in your own words — a reading,
+  never a long quotation), `problem`, `approach`, and `mentioned_projects`
+  (the projects the article names; a `url` only when the article shows one).
 - The fields `solution`, `monetization`, `target_group`, `mvp_scope`, and
   `effort` are your proposal for the product, not claims the articles made.
 - `platform_fit` is one sentence naming which part of the platform described
@@ -49,9 +53,11 @@ Respond with a single JSON object of the shape
 {{"ideas": [{{"name": str, "pitch": str, "problem": str, "solution": str,
 "building_blocks": [{{"name": str, "url": str}}], "target_group": str,
 "monetization": str, "mvp_scope": str, "effort": str, "rating": int,
-"rating_rationale": str, "articles": [str], "platform_fit": str}}]}}
+"rating_rationale": str, "articles": [str], "platform_fit": str}}],
+"briefs": [{{"path": str, "paraphrase": str, "problem": str,
+"approach": str, "mentioned_projects": [{{"name": str, "url": str}}]}}]}}
 
-and nothing else."""
+and nothing else. `briefs` covers exactly the articles sent with full text."""
 
 
 def system_prompt(*, language: str, platform_description: str) -> str:
@@ -85,11 +91,23 @@ def user_payload(
 
 
 def article_full_entry(path: str, title: str, *, eligible: bool, text: str) -> dict:
-    """A full-text article entry (first reading or changed hash)."""
+    """A full-text article entry (first reading, changed hash, or changed
+    language — the run needs the Article again in full)."""
     return {
         "path": path,
         "title": title,
         "eligible": eligible,
         "content": "full_text",
         "text": text,
+    }
+
+
+def article_brief_entry(path: str, title: str, *, eligible: bool, brief: dict) -> dict:
+    """A brief article entry: the stored reading stands in for the file."""
+    return {
+        "path": path,
+        "title": title,
+        "eligible": eligible,
+        "content": "brief",
+        "brief": brief,
     }

@@ -82,9 +82,14 @@ def main(argv: list[str] | None = None) -> int:
         help="JSONL benchmark of labeled article pairs (one per line)",
     )
 
-    subparsers.add_parser(
+    ideas_parser = subparsers.add_parser(
         "ideas",
         help="Propose product Ideas from the current graph via a configured local model",
+    )
+    ideas_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Call the model even when nothing is stale",
     )
 
     args = parser.parse_args(argv)
@@ -104,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "verify":
             return _verify(settings, args.pairs)
         if args.command == "ideas":
-            return _ideas(settings)
+            return _ideas(settings, force=args.force)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -233,10 +238,10 @@ def _verify(settings, pairs_path: str) -> int:
     return 0 if result is not None and result.passed else 1
 
 
-def _ideas(settings) -> int:
+def _ideas(settings, *, force: bool = False) -> int:
     from .ideas.run import run_ideas
 
-    return run_ideas(settings)
+    return run_ideas(settings, force=force)
 
 
 def _export(settings) -> int:

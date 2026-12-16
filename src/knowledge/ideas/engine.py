@@ -1,14 +1,13 @@
 """The model pass of an ideas run.
 
-One pass: read the Articles the current graph holds, hand them to the
-configured local model as data, validate the response against the graph, and
-write the three artifacts — the Idea report, the Ideas from this run, and
-the Idea history. Nothing is written until the model call and the validation
-have succeeded, so a failure leaves every previous artifact in place.
-
-Staleness, Article briefs, and the skip path arrive with #50; Combination
-evidence with #51; ranking and platform-fit marks with #52; the Concept
-filter with #53.
+One pass decides staleness against the last successful run: when nothing
+changed and force was not set, the model is skipped and every previous
+artifact stays as it was. Otherwise the run sends each changed Article in
+full and each unchanged Article as its stored brief, calls the configured
+local model, validates the response against the graph, applies the Idea
+history, and writes the artifacts. Nothing is written until the model call
+and the validation have succeeded, so a failure leaves every previous
+artifact in place.
 """
 
 from __future__ import annotations
@@ -16,9 +15,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..settings import Settings
-from . import artifacts, history as history_module, prompts
+from . import artifacts, prompts
+from . import briefs as briefs_module
+from . import history as history_module
+from . import state as state_module
 from .gate import GraphCurrency
-from .model import parse_model_response, validate_ideas
+from .model import apply_history, parse_model_response, validate_ideas
 from .report import ReportData, render_report
 
 
@@ -31,56 +33,105 @@ def run_model_pass(
     concept_filter: tuple[str, ...] = (),
     client_factory=None,
 ) -> int:
+    articles = sorted(currency.articles, key=lambda article: article.path)
+    article_hashes = {article.path: article.content_hash for article in articles}
+    titles = {article.path: article.title for article in articles}
+    language = settings.ideas.language
+
+    prior_state = state_module.load_run_state(output_dir)
+    staleness = state_module.evaluate_staleness(
+        prior_state,
+        settings=settings,
+        article_hashes=article_hashes,
+        concept_filter=concept_filter,
+    )
+
+    if not staleness.stale and not force:
+        print(
+            "No new Ideas were generated: nothing changed since the last idea run "
+            "(Articles, report language, processing version, Concept filter, "
+            "platform description). Use --force to call the model anyway."
+        )
+        return 0
+
+    if staleness.stale:
+        for reason in staleness.reasons:
+            print(f"stale: {reason}")
+
     from .client import build_client
 
     client = build_client(settings, client_factory)
 
-    articles = sorted(currency.articles, key=lambda article: article.path)
+    stored_briefs = briefs_module.load_briefs(output_dir)
+    history = history_module.load_history(output_dir)
+    full_text_paths = _full_text_paths(
+        staleness, article_hashes=article_hashes, stored_briefs=stored_briefs, language=language
+    )
     article_texts = {
-        article.path: (settings.paths.articles_dir / article.path).read_text(
-            encoding="utf-8"
-        )
+        article.path: (settings.paths.articles_dir / article.path).read_text(encoding="utf-8")
         for article in articles
     }
-    history = history_module.load_history(output_dir)
 
     system = prompts.system_prompt(
-        language=settings.ideas.language,
+        language=language,
         platform_description=settings.ideas.platform_description,
     )
     user = prompts.user_payload(
         articles=[
-            prompts.article_full_entry(
-                article.path,
-                article.title,
-                eligible=True,
-                text=article_texts[article.path],
+            (
+                prompts.article_full_entry(
+                    path,
+                    titles[path],
+                    eligible=True,
+                    text=article_texts[path],
+                )
+                if path in full_text_paths
+                else prompts.article_brief_entry(
+                    path,
+                    titles[path],
+                    eligible=True,
+                    brief=stored_briefs[path].to_payload(),
+                )
             )
-            for article in articles
+            for path in sorted(article_hashes)
         ],
         history_names=[entry.name for entry in history],
-        language=settings.ideas.language,
+        language=language,
         max_ideas=settings.ideas.max_ideas,
     )
 
     response = client.complete(system, user)
 
     try:
-        raw_ideas = parse_model_response(response)
+        payload = parse_model_response(response)
     except ValueError as exc:
         raise RuntimeError(f"The ideas model response could not be used: {exc}") from exc
+    raw_ideas = [item for item in payload["ideas"] if isinstance(item, dict)]
 
     outcome = validate_ideas(
         raw_ideas,
-        available_articles={article.path: article.title for article in articles},
+        available_articles=titles,
         eligible_articles=None,
         article_texts=article_texts,
     )
-    published = outcome.ideas
+    published, history_dropped = apply_history(outcome.ideas, history)
+    dropped = outcome.dropped + history_dropped
+
+    new_briefs = briefs_module.parse_briefs(
+        payload.get("briefs"),
+        full_text_paths=frozenset(full_text_paths),
+        article_hashes=article_hashes,
+        titles=titles,
+        language=language,
+    )
+    merged_briefs = briefs_module.prune_briefs(
+        {**stored_briefs, **new_briefs}, set(article_hashes)
+    )
 
     new_history = history_module.append_published(history, published)
 
     output_dir.mkdir(parents=True, exist_ok=True)
+    briefs_module.write_briefs(output_dir, merged_briefs)
     artifacts.write_json(
         artifacts.ideas_path(output_dir), {"ideas": [idea.to_dict() for idea in published]}
     )
@@ -88,22 +139,49 @@ def run_model_pass(
     artifacts.report_path(output_dir).write_text(
         render_report(
             ReportData(
-                articles=tuple((article.path, article.title) for article in articles),
+                articles=tuple((path, titles[path]) for path in sorted(titles)),
                 published=published,
-                dropped=outcome.dropped,
+                dropped=dropped,
                 rejected_blocks=outcome.rejected_blocks,
-                language=settings.ideas.language,
+                removed_articles=staleness.removed_articles,
+                language=language,
                 max_ideas=settings.ideas.max_ideas,
             )
         ),
         encoding="utf-8",
     )
+    state_module.write_run_state(
+        output_dir,
+        state_module.build_run_state(
+            settings, article_hashes=article_hashes, concept_filter=concept_filter
+        ),
+    )
 
     print(
         f"Proposed {len(published)} Idea(s) from {len(articles)} Article(s) "
-        f"({len(outcome.dropped)} dropped, {len(outcome.rejected_blocks)} rejected building block(s))."
+        f"({len(dropped)} dropped, {len(outcome.rejected_blocks)} rejected building block(s)); "
+        f"{len(full_text_paths)} Article(s) re-read in full, "
+        f"{len(articles) - len(full_text_paths)} sent as briefs."
     )
     print(f"Idea report: {artifacts.report_path(output_dir)}")
     print(f"Ideas: {artifacts.ideas_path(output_dir)}")
     print(f"Idea history: {artifacts.history_path(output_dir)}")
     return 0
+
+
+def _full_text_paths(
+    staleness,
+    *,
+    article_hashes: dict[str, str],
+    stored_briefs: dict,
+    language: str,
+) -> set[str]:
+    """Which Articles go out with full text: the changed and added ones, plus
+    any Article whose stored brief cannot stand in (first reading or the
+    report language changed)."""
+    full = set(staleness.changed_articles)
+    for path, content_hash in article_hashes.items():
+        brief = stored_briefs.get(path)
+        if brief is None or not brief.usable_for(content_hash=content_hash, language=language):
+            full.add(path)
+    return full
