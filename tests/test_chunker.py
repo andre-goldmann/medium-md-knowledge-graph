@@ -97,3 +97,30 @@ def test_sentence_overlap_keeps_tail_and_head_shared(settings):
     assert len(set(tail) & set(head)) >= 3
     for chunk in chunks:
         assert chunk.token_count <= tight.max_tokens
+
+
+def test_oversized_sentence_stays_within_token_budget(settings):
+    """A sentence longer than max_tokens is split instead of passed through."""
+    chunker = Chunker(settings.chunking, WhitespaceTokenizer())
+    sentence = " ".join(f"token{index}" for index in range(600)) + "."
+    parsed = parse_article("x.md", f"# Title\n\n## Big\n\n{sentence}\n")
+    chunks = chunker.chunk_prose_blocks(parsed.prose_blocks)
+    assert chunks
+    heading_tokens = len("Big".split())
+    for chunk in chunks:
+        assert chunk.token_count + heading_tokens <= settings.chunking.max_tokens
+
+
+def test_overlap_does_not_push_chunk_past_token_budget(settings):
+    """Retained overlap plus the next piece must still fit the effective budget."""
+    tight = replace(settings.chunking, target_tokens=50, max_tokens=55, overlap_tokens=20, min_tokens=5)
+    chunker = Chunker(tight, WhitespaceTokenizer())
+    first = " ".join(f"one{index}" for index in range(15)) + "."
+    second = " ".join(f"two{index}" for index in range(15)) + "."
+    third = " ".join(f"three{index}" for index in range(40)) + "."
+    parsed = parse_article("x.md", f"# Title\n\n## Big\n\n{first} {second} {third}\n")
+    chunks = chunker.chunk_prose_blocks(parsed.prose_blocks)
+    heading_tokens = len("Big".split())
+    assert chunks
+    for chunk in chunks:
+        assert chunk.token_count + heading_tokens <= tight.max_tokens

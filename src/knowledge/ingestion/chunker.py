@@ -90,7 +90,6 @@ class Chunker:
         """
         budget = self._settings.target_tokens
         max_tokens = self._settings.max_tokens
-        keep_threshold = self._settings.overlap_tokens
         groups: dict[str, list] = {}
         order: list[str] = []
         for block in prose_blocks:
@@ -113,13 +112,9 @@ class Chunker:
                 tokens = self._tokenizer.count_tokens(piece.text)
                 if current and current_tokens + tokens > effective_budget:
                     chunks.append(self._make_chunk(heading_path, current, len(chunks)))
-                    keep = (
-                        [current[-1]]
-                        if self._tokenizer.count_tokens(current[-1].text) <= keep_threshold
-                        else []
+                    current, current_tokens = self._kept_overlap(
+                        current, tokens, effective_budget, lambda item: item.text
                     )
-                    current = keep
-                    current_tokens = sum(self._tokenizer.count_tokens(item.text) for item in current)
                 current.append(piece)
                 current_tokens += tokens
             if current:
@@ -146,14 +141,67 @@ class Chunker:
         current: list[str] = []
         current_tokens = 0
         for sentence in sentences:
-            tokens = self._tokenizer.count_tokens(sentence)
-            if current and current_tokens + tokens > budget:
+            for piece in self._split_to_budget(sentence, budget):
+                tokens = self._tokenizer.count_tokens(piece)
+                if current and current_tokens + tokens > budget:
+                    groups.append(" ".join(current))
+                    current, current_tokens = self._kept_overlap(
+                        current, tokens, budget, lambda item: item
+                    )
+                current.append(piece)
+                current_tokens += tokens
+        if current:
+            groups.append(" ".join(current))
+        return groups
+
+    def _kept_overlap(self, current: list, next_tokens: int, budget: int, text_of) -> tuple[list, int]:
+        """Keep the last piece as overlap only when it and the next piece still fit."""
+        if not current:
+            return [], 0
+        last = current[-1]
+        last_tokens = self._tokenizer.count_tokens(text_of(last))
+        if last_tokens > self._settings.overlap_tokens or last_tokens + next_tokens > budget:
+            return [], 0
+        return [last], last_tokens
+
+    def _split_to_budget(self, text: str, budget: int) -> list[str]:
+        """Tokenizer-aware recursive split of a piece that exceeds the budget."""
+        text = text.strip()
+        if not text:
+            return []
+        if self._tokenizer.count_tokens(text) <= budget:
+            return [text]
+        chunk_size = max(1, min(self._settings.target_tokens, budget))
+        splitter = RecursiveCharacterTextSplitter(
+            separators=SEPARATORS,
+            chunk_size=chunk_size,
+            chunk_overlap=0,
+            length_function=self._tokenizer.count_tokens,
+            keep_separator=True,
+        )
+        pieces = [piece.strip() for piece in splitter.split_text(text) if piece.strip()]
+        fitted: list[str] = []
+        for piece in pieces:
+            if self._tokenizer.count_tokens(piece) <= budget:
+                fitted.append(piece)
+            else:
+                fitted.extend(self._split_words(piece, budget))
+        return fitted or [text]
+
+    def _split_words(self, text: str, budget: int) -> list[str]:
+        """Last-resort word packing when a recursive split is still over budget."""
+        words = text.split()
+        if not words:
+            return []
+        groups: list[str] = []
+        current: list[str] = []
+        for word in words:
+            candidate = " ".join(current + [word])
+            if current and self._tokenizer.count_tokens(candidate) > budget:
                 groups.append(" ".join(current))
-                keep = [current[-1]] if self._tokenizer.count_tokens(current[-1]) <= self._settings.overlap_tokens else []
-                current = keep
-                current_tokens = sum(self._tokenizer.count_tokens(s) for s in current)
-            current.append(sentence)
-            current_tokens += tokens
+                current = [word]
+            else:
+                current.append(word)
         if current:
             groups.append(" ".join(current))
         return groups
