@@ -137,11 +137,16 @@ def _concept_evidence(
     df_counts: dict[str, int],
     total_articles: int,
 ) -> list[dict]:
-    """SHARED_CONCEPT items with IDF weight, mention counts, and quotes."""
+    """SHARED_CONCEPT items with IDF weight, mention counts, and quotes.
+
+    Every specific shared concept is persisted so verifiers see the full
+    identity set. Quote detail is limited to the highest-IDF entries.
+    """
     evidence: list[dict] = []
-    for name in sorted(overlap.specific, key=lambda n: -concept_idf(df_counts.get(n, 0), total_articles))[
-        :MAX_CONCEPT_EVIDENCE
-    ]:
+    ranked = sorted(
+        overlap.specific, key=lambda n: -concept_idf(df_counts.get(n, 0), total_articles)
+    )
+    for index, name in enumerate(ranked):
         item: dict = {
             "type": EvidenceType.SHARED_CONCEPT,
             "concept": name,
@@ -149,12 +154,13 @@ def _concept_evidence(
             "source_mentions": stats_a.get(name, ConceptMentionStats()).frequency,
             "target_mentions": stats_b.get(name, ConceptMentionStats()).frequency,
         }
-        source_quotes = list(stats_a.get(name, ConceptMentionStats()).quotes[:MAX_QUOTES_PER_CONCEPT])
-        target_quotes = list(stats_b.get(name, ConceptMentionStats()).quotes[:MAX_QUOTES_PER_CONCEPT])
-        if source_quotes:
-            item["source_quotes"] = source_quotes
-        if target_quotes:
-            item["target_quotes"] = target_quotes
+        if index < MAX_CONCEPT_EVIDENCE:
+            source_quotes = list(stats_a.get(name, ConceptMentionStats()).quotes[:MAX_QUOTES_PER_CONCEPT])
+            target_quotes = list(stats_b.get(name, ConceptMentionStats()).quotes[:MAX_QUOTES_PER_CONCEPT])
+            if source_quotes:
+                item["source_quotes"] = source_quotes
+            if target_quotes:
+                item["target_quotes"] = target_quotes
         evidence.append(item)
     return evidence
 

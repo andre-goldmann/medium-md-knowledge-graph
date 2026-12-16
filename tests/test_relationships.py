@@ -259,6 +259,24 @@ def test_shares_concept_uses_idf_weighted_jaccard():
     assert record.extraction_method == "idf_weighted_salient_concepts"
 
 
+def test_shares_concept_evidence_keeps_every_shared_concept():
+    """Identity of every specific shared concept is persisted; quotes stay capped."""
+    names = ("A", "B", "C", "D", "E", "F")
+    details = {
+        1: {name: _stats(quotes=(f"{name} in a",)) for name in names},
+        2: {name: _stats(quotes=(f"{name} in b",)) for name in names},
+        3: _details({"Z"}),
+        4: _details({"W"}),
+    }
+    records = build_relationships([], details, [], RT, "v1")
+    share = next(record for record in records if record.relationship_type == SHARES_CONCEPT)
+    shared = [item for item in share.evidence if item["type"] == "SHARED_CONCEPT"]
+    assert {item["concept"] for item in shared} == set(names)
+    quoted = [item["concept"] for item in shared if "source_quotes" in item]
+    assert len(quoted) == 5
+    assert "F" not in quoted
+
+
 def test_shares_concept_ignores_generic_concepts():
     # "X" appears in 3 of 4 articles -> generic; only article 3 and 4 share it.
     details = {
