@@ -18,6 +18,7 @@ articles/*
 /export/
 /concepts/*
 !/concepts/.gitkeep
+/vault/
 
 # Runtime data artifacts
 data/*.db
