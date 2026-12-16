@@ -2,7 +2,8 @@
 
 Writes a self-contained vault under ``paths.vault_dir``:
 
-- ``articles/<stem>.md`` — one note per article: frontmatter (title, author,
+- ``articles/<stem>.md`` (or ``articles/<folder>/<stem>.md`` when stems collide)
+  — one note per article: frontmatter (title, author,
   original URL, reading time, Medium post ID, email digest subject — the
   digest subject is NOT the article source), the original body minus the
   metadata block, the concept mentions with salience and verbatim quotes,
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..ingestion.markdown_parser import parse_article
@@ -36,6 +37,31 @@ from .validation import ensure_export_paths_safe
 from .obsidian import prune_stale_markdown
 
 _RELATIONSHIP_ORDER = ("RELATED_TO", "SHARES_CONCEPT", "SEMANTICALLY_SIMILAR", "LINKS_TO")
+
+
+def _vault_article_targets(bundle: ExportBundle) -> dict[int, str]:
+    """Vault-relative wiki targets; colliding stems keep the source folder."""
+    targets: dict[int, str] = {}
+    for article_id, target in bundle.article_targets.items():
+        if target.startswith("articles/"):
+            targets[article_id] = target
+        else:
+            targets[article_id] = f"articles/{target}"
+    return targets
+
+
+def _prune_vault_article_notes(notes_root: Path, keep_targets: set[str]) -> int:
+    """Remove article notes whose vault-relative target is no longer produced."""
+    if not notes_root.exists():
+        return 0
+    vault_dir = notes_root.parent
+    removed = 0
+    for page in notes_root.rglob("*.md"):
+        rel = page.relative_to(vault_dir).with_suffix("").as_posix()
+        if rel not in keep_targets:
+            page.unlink()
+            removed += 1
+    return removed
 
 
 @dataclass
@@ -163,13 +189,14 @@ def write_article_notes(
     articles_dir = Path(settings.paths.articles_dir)
     notes_dir = vault_dir / "articles"
     notes_dir.mkdir(parents=True, exist_ok=True)
-    prune_stale_markdown(
-        notes_dir, {article_stem(article.path) for article in bundle.articles_by_id.values()}
-    )
+    keep_targets = set(bundle.article_targets.values())
+    _prune_vault_article_notes(notes_dir, keep_targets)
     count = 0
     for article in bundle.articles_by_id.values():
         source = articles_dir / article.path
-        note_path = notes_dir / f"{article_stem(article.path)}.md"
+        target = bundle.article_targets.get(article.id, f"articles/{article_stem(article.path)}")
+        note_path = vault_dir / f"{target}.md"
+        note_path.parent.mkdir(parents=True, exist_ok=True)
         if source.exists():
             parsed = parse_article(article.path, source.read_text(encoding="utf-8"))
             body = parsed.body.rstrip()
@@ -296,7 +323,9 @@ def write_vault_data(
 
     edges = []
     slug_by_article_id = {
-        article_id: f"articles/{article_stem(article.path)}"
+        article_id: bundle.article_targets.get(
+            article_id, f"articles/{article_stem(article.path)}"
+        )
         for article_id, article in bundle.articles_by_id.items()
     }
     article_node_ids = {
@@ -446,6 +475,7 @@ def write_vault(conn: sqlite3.Connection, settings: Settings) -> VaultStats:
     ensure_export_paths_safe(Path(settings.paths.articles_dir), vault_dir)
     processing_version = settings.pipeline.processing_version
     bundle = load_export_bundle(conn)
+    bundle = replace(bundle, article_targets=_vault_article_targets(bundle))
     stats = VaultStats()
     stats.article_notes = write_article_notes(conn, vault_dir, settings, bundle, processing_version)
     total_articles = len(bundle.articles_by_id)

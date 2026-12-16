@@ -1,6 +1,7 @@
 """Stage 7: Obsidian exports and ranked evidence-cited reports."""
 
 import dataclasses
+import json
 import re
 
 import pytest
@@ -13,6 +14,7 @@ from knowledge.export.obsidian import (
     write_related_reports,
 )
 from knowledge.export.render import render_related_report
+from knowledge.export.vault import write_vault
 from knowledge.graph.builder import export_related_dir, run_pipeline
 from knowledge.settings import (
     ConceptAnalysisSettings,
@@ -275,3 +277,54 @@ def test_export_prunes_stale_markdown(tmp_path):
     assert removed == 1
     assert {p.name for p in keep.iterdir()} == {"current.md", "ignored.txt"}
     assert prune_stale_markdown(tmp_path / "missing-dir", {"anything"}) == 0
+
+
+def test_vault_notes_keep_colliding_article_names(settings):
+    """Same basename in different folders must not overwrite vault notes."""
+    articles_dir = settings.paths.articles_dir
+    (articles_dir / "topic-a").mkdir(parents=True)
+    (articles_dir / "topic-b").mkdir(parents=True)
+    (articles_dir / "topic-a" / "post.md").write_text(
+        "---\ntitle: Alpha\n---\n\nAlpha body.\n", encoding="utf-8"
+    )
+    (articles_dir / "topic-b" / "post.md").write_text(
+        "---\ntitle: Beta\n---\n\nBeta body.\n", encoding="utf-8"
+    )
+    conn = database.connect(":memory:")
+    try:
+        database.initialize_schema(conn)
+        a_id = database.upsert_article(conn, "topic-a/post.md", "ha", title="Alpha")
+        b_id = database.upsert_article(conn, "topic-b/post.md", "hb", title="Beta")
+        concept_id = database.upsert_concept(conn, "Shared", "concept", ConceptStatus.APPROVED)
+        database.add_article_mention(conn, a_id, concept_id, ExtractionMethod.FRONTMATTER_TAG, "v1")
+        database.add_article_mention(conn, b_id, concept_id, ExtractionMethod.FRONTMATTER_TAG, "v1")
+        conn.execute(
+            """
+            INSERT INTO article_relationships (
+                source_id, target_id, relationship_type, score, evidence,
+                extraction_method, processing_version
+            ) VALUES (?, ?, 'RELATED_TO', 1.0, ?, 'rule', 'v1')
+            """,
+            (a_id, b_id, json.dumps([{"type": "SHARED_CONCEPT", "concept": "Shared"}])),
+        )
+        conn.commit()
+        write_vault(conn, settings)
+    finally:
+        conn.close()
+
+    vault = settings.paths.vault_dir
+    alpha = vault / "articles" / "topic-a" / "post.md"
+    beta = vault / "articles" / "topic-b" / "post.md"
+    assert alpha.is_file()
+    assert beta.is_file()
+    assert "Alpha body" in alpha.read_text(encoding="utf-8")
+    assert "Beta body" in beta.read_text(encoding="utf-8")
+    assert not (vault / "articles" / "post.md").exists()
+    assert "[[articles/topic-b/post|Beta]]" in alpha.read_text(encoding="utf-8")
+    concept_page = next((vault / "concepts").glob("*.md"))
+    text = concept_page.read_text(encoding="utf-8")
+    assert "[[articles/topic-a/post|Alpha]]" in text
+    assert "[[articles/topic-b/post|Beta]]" in text
+    graph = json.loads((vault / "data" / "graph.json").read_text(encoding="utf-8"))
+    edge_paths = {(edge["source_path"], edge["target_path"]) for edge in graph["edges"]}
+    assert ("articles/topic-a/post", "articles/topic-b/post") in edge_paths
