@@ -15,8 +15,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..settings import Settings
+from ..storage import database
 from . import artifacts, prompts
 from . import briefs as briefs_module
+from . import combination as combination_module
 from . import history as history_module
 from . import state as state_module
 from .gate import GraphCurrency
@@ -108,14 +110,21 @@ def run_model_pass(
         raise RuntimeError(f"The ideas model response could not be used: {exc}") from exc
     raw_ideas = [item for item in payload["ideas"] if isinstance(item, dict)]
 
+    pair_index = _load_pair_evidence(settings, articles)
+
     outcome = validate_ideas(
         raw_ideas,
         available_articles=titles,
         eligible_articles=None,
         article_texts=article_texts,
     )
-    published, history_dropped = apply_history(outcome.ideas, history)
-    dropped = outcome.dropped + history_dropped
+    combination_check = combination_module.attach_combination_evidence(
+        outcome.ideas,
+        index=pair_index,
+        ids_by_path={article.path: article.article_id for article in articles},
+    )
+    published, history_dropped = apply_history(combination_check.ideas, history)
+    dropped = outcome.dropped + combination_check.dropped + history_dropped
 
     new_briefs = briefs_module.parse_briefs(
         payload.get("briefs"),
@@ -167,6 +176,20 @@ def run_model_pass(
     print(f"Ideas: {artifacts.ideas_path(output_dir)}")
     print(f"Idea history: {artifacts.history_path(output_dir)}")
     return 0
+
+
+def _load_pair_evidence(settings: Settings, articles):
+    """The graph's pairwise Combination evidence for this run's Articles."""
+    conn = database.connect(settings.paths.database_path)
+    try:
+        return combination_module.build_pair_evidence_index(
+            conn,
+            article_ids=frozenset(article.article_id for article in articles),
+            paths={article.article_id: article.path for article in articles},
+            similarity_threshold=settings.relationships.similar_to.minimum_article_similarity,
+        )
+    finally:
+        conn.close()
 
 
 def _full_text_paths(
