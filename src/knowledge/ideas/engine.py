@@ -19,11 +19,12 @@ from ..storage import database
 from . import artifacts, prompts
 from . import briefs as briefs_module
 from . import combination as combination_module
+from . import filtering as filtering_module
 from . import history as history_module
+from . import ranking as ranking_module
 from . import state as state_module
 from .gate import GraphCurrency
 from .model import apply_history, parse_model_response, validate_ideas
-from . import ranking as ranking_module
 from .report import ReportData, render_report
 
 
@@ -61,6 +62,28 @@ def run_model_pass(
         for reason in staleness.reasons:
             print(f"stale: {reason}")
 
+    paths_by_id = {article.article_id: article.path for article in articles}
+    conn = database.connect(settings.paths.database_path)
+    try:
+        concept_filter_result = filtering_module.resolve_concept_filter(
+            conn, words=concept_filter, article_paths_by_id=paths_by_id
+        )
+        if concept_filter and not concept_filter_result.selected_any:
+            _report_empty_filter(concept_filter_result, articles)
+            return 0
+        pair_index = combination_module.build_pair_evidence_index(
+            conn,
+            article_ids=frozenset(paths_by_id),
+            paths=paths_by_id,
+            similarity_threshold=settings.relationships.similar_to.minimum_article_similarity,
+        )
+    finally:
+        conn.close()
+
+    eligible_paths = (
+        concept_filter_result.eligible_article_paths if concept_filter else None
+    )
+
     from .client import build_client
 
     client = build_client(settings, client_factory)
@@ -85,14 +108,14 @@ def run_model_pass(
                 prompts.article_full_entry(
                     path,
                     titles[path],
-                    eligible=True,
+                    eligible=eligible_paths is None or path in eligible_paths,
                     text=article_texts[path],
                 )
                 if path in full_text_paths
                 else prompts.article_brief_entry(
                     path,
                     titles[path],
-                    eligible=True,
+                    eligible=eligible_paths is None or path in eligible_paths,
                     brief=stored_briefs[path].to_payload(),
                 )
             )
@@ -111,12 +134,10 @@ def run_model_pass(
         raise RuntimeError(f"The ideas model response could not be used: {exc}") from exc
     raw_ideas = [item for item in payload["ideas"] if isinstance(item, dict)]
 
-    pair_index = _load_pair_evidence(settings, articles)
-
     outcome = validate_ideas(
         raw_ideas,
         available_articles=titles,
-        eligible_articles=None,
+        eligible_articles=eligible_paths,
         article_texts=article_texts,
     )
     combination_check = combination_module.attach_combination_evidence(
@@ -158,6 +179,16 @@ def run_model_pass(
                 rejected_blocks=outcome.rejected_blocks,
                 removed_articles=staleness.removed_articles,
                 over_cap=over_cap,
+                filter_hits=concept_filter_result.hits if concept_filter else (),
+                excluded_articles=(
+                    tuple(
+                        (path, titles[path])
+                        for path in sorted(titles)
+                        if path not in eligible_paths
+                    )
+                    if eligible_paths is not None
+                    else ()
+                ),
                 language=language,
                 max_ideas=settings.ideas.max_ideas,
             )
@@ -183,18 +214,24 @@ def run_model_pass(
     return 0
 
 
-def _load_pair_evidence(settings: Settings, articles):
-    """The graph's pairwise Combination evidence for this run's Articles."""
-    conn = database.connect(settings.paths.database_path)
-    try:
-        return combination_module.build_pair_evidence_index(
-            conn,
-            article_ids=frozenset(article.article_id for article in articles),
-            paths={article.article_id: article.path for article in articles},
-            similarity_threshold=settings.relationships.similar_to.minimum_article_similarity,
+def _report_empty_filter(filter_result, articles) -> None:
+    """Say the filter selected nothing, list the Articles, skip the model."""
+    if filter_result.unmatched_words:
+        print(
+            "The Concept filter word(s) "
+            + ", ".join(f"'{word}'" for word in filter_result.unmatched_words)
+            + " matched no concept name or alias: no Articles were selected."
         )
-    finally:
-        conn.close()
+    else:
+        print(
+            "The Concept filter matched concept(s) "
+            + ", ".join(filter_result.matched_concepts)
+            + " that no Article mentions: no Articles were selected."
+        )
+    print("Articles in the graph:")
+    for article in articles:
+        print(f"- {article.title or article.path} (`{article.path}`)")
+    print("The model was skipped and nothing was written.")
 
 
 def _full_text_paths(

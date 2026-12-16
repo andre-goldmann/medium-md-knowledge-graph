@@ -126,6 +126,15 @@ class Idea:
 
 
 @dataclass(frozen=True)
+class FilterHit:
+    """How one Concept-filter word matched (#53)."""
+
+    word: str
+    kind: str  # exact | close_variant | no_match
+    concept: str = ""
+
+
+@dataclass(frozen=True)
 class ValidationOutcome:
     """The validated Ideas plus everything the report must explain."""
 

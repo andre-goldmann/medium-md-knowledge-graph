@@ -91,6 +91,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Call the model even when nothing is stale",
     )
+    ideas_parser.add_argument(
+        "--concept",
+        action="append",
+        default=[],
+        dest="concepts",
+        metavar="WORD",
+        help="Restrict which Articles ground Ideas by Concept (a name or an alias; repeatable)",
+    )
 
     args = parser.parse_args(argv)
     settings = load_settings(args.config)
@@ -109,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "verify":
             return _verify(settings, args.pairs)
         if args.command == "ideas":
-            return _ideas(settings, force=args.force)
+            return _ideas(settings, force=args.force, concepts=tuple(args.concepts))
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -238,10 +246,10 @@ def _verify(settings, pairs_path: str) -> int:
     return 0 if result is not None and result.passed else 1
 
 
-def _ideas(settings, *, force: bool = False) -> int:
+def _ideas(settings, *, force: bool = False, concepts: tuple[str, ...] = ()) -> int:
     from .ideas.run import run_ideas
 
-    return run_ideas(settings, force=force)
+    return run_ideas(settings, force=force, concept_filter=concepts)
 
 
 def _export(settings) -> int:

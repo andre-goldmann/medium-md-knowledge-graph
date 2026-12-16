@@ -14,16 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .model import Idea, PairEvidence
-
-
-@dataclass(frozen=True)
-class FilterHit:
-    """How one Concept-filter word matched (#53)."""
-
-    word: str
-    kind: str  # "exact" | "close_variant" | "no_match"
-    concept: str = ""
+from .model import FilterHit, Idea, PairEvidence
 
 
 @dataclass(frozen=True)
