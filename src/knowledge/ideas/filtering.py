@@ -58,7 +58,8 @@ def resolve_concept_filter(
     aliases, then select the Articles that mention a matched Concept.
 
     ``article_paths_by_id`` scopes the selection to the run's Articles; the
-    mentions come from the graph's approved concept mentions.
+    mentions come from the graph's approved concept mentions, and a Concept
+    mentioned only outside that scope selects nothing.
     """
     from ..storage import database
 
@@ -82,9 +83,8 @@ def resolve_concept_filter(
             canonical_by_normalized_alias.setdefault(normalize_label(row["alias"]), concept_id)
 
     mentions = database.approved_concepts_by_article(conn)
-    article_paths_by_id = article_paths_by_id or {
-        article_id: str(article_id) for article_id in mentions
-    }
+    if article_paths_by_id is None:
+        article_paths_by_id = {article_id: str(article_id) for article_id in mentions}
 
     hits: list[FilterHit] = []
     eligible_ids: set[int] = set()
@@ -114,7 +114,7 @@ def resolve_concept_filter(
         eligible_ids |= {
             article_id
             for article_id, names in mentions.items()
-            if matched_name in names
+            if article_id in article_paths_by_id and matched_name in names
         }
 
     eligible_paths = frozenset(

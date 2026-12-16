@@ -13,7 +13,8 @@ Commands:
 - knowledge ideas  proposes product Ideas from the current graph by asking
                     one Agent named on the command (--agent zai asks z.ai,
                     --agent grok asks Grok); refuses when the graph is not
-                    current.
+                    current. Takes --after to keep only Articles published on
+                    or after a day (day.month.year; default 01.01.2026).
 """
 
 from __future__ import annotations
@@ -96,6 +97,15 @@ def main(argv: list[str] | None = None) -> int:
         help="The Agent to ask for Ideas (required; accepted values: zai, grok)",
     )
     ideas_parser.add_argument(
+        "--after",
+        default="",
+        metavar="DAY",
+        help="Keep only Articles published on or after this day, written "
+        "day.month.year (for example 01.02.2026); the named day is included, "
+        "Articles with no publication date stay out, and the default is "
+        "01.01.2026 (1 January 2026)",
+    )
+    ideas_parser.add_argument(
         "--force",
         action="store_true",
         help="Ask the Agent even when nothing is stale",
@@ -126,7 +136,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "verify":
             return _verify(settings, args.pairs)
         if args.command == "ideas":
-            return _ideas(settings, agent=args.agent, force=args.force, concepts=tuple(args.concepts))
+            return _ideas(
+                settings,
+                agent=args.agent,
+                force=args.force,
+                concepts=tuple(args.concepts),
+                after=args.after,
+            )
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -260,10 +276,19 @@ def _verify(settings, pairs_path: str) -> int:
     return 0 if result is not None and result.passed else 1
 
 
-def _ideas(settings, *, agent: str, force: bool = False, concepts: tuple[str, ...] = ()) -> int:
+def _ideas(
+    settings,
+    *,
+    agent: str,
+    force: bool = False,
+    concepts: tuple[str, ...] = (),
+    after: str = "",
+) -> int:
     from .ideas.run import run_ideas
 
-    return run_ideas(settings, agent=agent, force=force, concept_filter=concepts)
+    return run_ideas(
+        settings, agent=agent, force=force, concept_filter=concepts, after=after
+    )
 
 
 def _export(settings) -> int:

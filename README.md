@@ -50,6 +50,9 @@ knowledge ideas --agent zai
 knowledge ideas --agent grok
 # Restrict which Articles ground Ideas by Concept (name or alias; repeatable):
 knowledge ideas --agent zai --concept kafka --concept "Domain-Driven Design"
+# Keep only Articles published on or after a day (day.month.year; the named
+# day is included; default 01.01.2026):
+knowledge ideas --agent zai --after 01.02.2026
 # Ask for a fresh set of Ideas even when nothing changed:
 knowledge ideas --agent zai --force
 ```
@@ -67,7 +70,7 @@ Use `--config path/to/settings.yaml` to point the CLI at a different configurati
 | `knowledge search "<query>"` | FTS5 search across articles, chunks, and concepts, returning ranked hits |
 | `knowledge eval --pairs file.yaml` | Evaluate relationship quality on labeled article pairs |
 | `knowledge verify [--pairs file.jsonl]` | Run the connection-validity suite of the two-suite verifier on the labeled-pair benchmark (default: `articles/evals/connection-validity.pairs.jsonl`) against the stored graph; exits 1 when the suite fails |
-| `knowledge ideas [--agent AGENT] [--force] [--concept WORD]` | Propose product Ideas from the current graph by asking one Agent named on the command (`--agent zai` asks z.ai through the installed `pi` CLI; `--agent grok` asks Grok through the installed `agent` CLI; a missing or unknown value refuses before any Article text is sent); refuses when the graph is not current, skips the Agent when nothing changed, and validates every Idea against the graph (grounding Articles, pairwise Combination evidence, repository URLs, ratings, names) |
+| `knowledge ideas [--agent AGENT] [--after DAY] [--force] [--concept WORD]` | Propose product Ideas from the current graph by asking one Agent named on the command (`--agent zai` asks z.ai through the installed `pi` CLI; `--agent grok` asks Grok through the installed `agent` CLI; a missing or unknown value refuses before any Article text is sent); `--after DAY` keeps only Articles published on or after that day (written day.month.year, the named day included, default 01.01.2026); refuses when the graph is not current, skips the Agent when nothing changed, and validates every Idea against the graph (grounding Articles, pairwise Combination evidence, repository URLs, ratings, names) |
 
 ### Beyond the CLI
 
@@ -101,7 +104,25 @@ instructions not loaded). For both Agents the Article text goes out as data
 in a prompt file, and the ask stops at the 600-second timeout. `--agent` is
 required: a missing value or an unknown one refuses before any Article text
 is sent, leaves the previous Idea report, Ideas, and Idea history in place,
-and no Agent is asked. It refuses unless the graph is current (matching
+and no Agent is asked.
+
+By default every Article published on or after 1 January 2026 is in the run.
+`--after DAY` narrows that window: DAY is written `day.month.year` (for
+example `01.02.2026`), the named day itself is included, and an invalid value
+- not the day.month.year form, or not a real day - refuses before any Article
+text is sent. Articles published before the day and Articles with no
+publication date (`unbekannt`, or a relative date like `3 days ago` with no
+saved arrival email) stay out entirely: they are not sent to the Agent in any
+form, cannot ground Ideas, and are named with their reason in the report's
+"Articles outside the window" section. A relative date is counted back from
+the calendar day in the saved arrival email and stays fixed. An Article that
+left the window keeps its stored brief for a later run that includes it
+again; an Article that changed while outside the window is re-read in full
+once it is back in. When no Article is published on or after the day, the
+run writes an Idea report that says so and names every Article with its
+reason, and no Agent is asked. The cutoff is part of the remembered run
+state: a different `--after` asks the Agent again, the same one skips.
+It refuses unless the graph is current (matching
 Article paths, content hashes, and processing version — it then tells you
 to run `knowledge run`), and it writes its artifacts outside `articles/`,
 into `ideas.output_dir` (default `local-medium-out`):
@@ -112,7 +133,7 @@ into `ideas.output_dir` (default `local-medium-out`):
 | `ideas.json` | The Ideas published by that run, machine-readable |
 | `idea-history.json` | The one shared Idea history (names, pitches, grounding) that both Agents draw on; edit it by hand to reopen a name |
 | `article-briefs.json` | The stored reading of every Article (paraphrase, problem, approach, Mentioned projects), regenerated only when an Article's hash changes |
-| `idea-run-state.json` | What the last successful run remembers, including the Agent it asked; a run with nothing stale — same Articles, language, processing version, Concept filter, platform description, and Agent — skips the ask, and switching Agents asks again |
+| `idea-run-state.json` | What the last successful run remembers, including the Agent it asked and the `--after` cutoff it used; a run with nothing stale — same Articles, language, processing version, Concept filter, cutoff, platform description, and Agent — skips the ask, and switching Agents or changing the cutoff asks again |
 
 A Combination is published only when every pair of its Articles has evidence
 in the graph — a shared Concept in at most half of the run's Articles, an

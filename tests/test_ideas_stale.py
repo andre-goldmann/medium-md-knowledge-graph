@@ -271,7 +271,7 @@ def test_added_article_makes_the_run_stale(
     _first_run(settings)
 
     (settings.paths.articles_dir / "fresh-article.md").write_text(
-        "---\ntitle: Fresh\n---\n\n# Fresh\n\nDocker and Kubernetes run the fleet.\n",
+        "---\ntitle: Fresh\npublished_at: \"2026-03-01\"\n---\n\n# Fresh\n\nDocker and Kubernetes run the fleet.\n",
         encoding="utf-8",
     )
     run_pipeline_fn(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)

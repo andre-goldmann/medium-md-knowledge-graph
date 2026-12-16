@@ -7,9 +7,12 @@ each Combination, and everything the command dropped and why.
 
 Sections render only when they carry content: a first run shows no removed
 Articles and no Concept filter, a filtered run lists what the filter left
-out, and a run whose library is empty says so and stops there. Every report
-names the Agent that was asked (or would have been asked) once, on the line
-directly under the title.
+out, a run with a window lists the Articles outside it with their reasons,
+and a run whose library is empty says so and stops there. When every
+Article falls outside the window, the report says so and lists them all —
+no Ideas were proposed and no Agent was asked. Every report names the Agent
+that was asked (or would have been asked) once, on the line directly under
+the title.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ class ReportData:
     removed_articles: tuple[str, ...] = ()
     filter_hits: tuple[FilterHit, ...] = ()
     excluded_articles: tuple[tuple[str, str], ...] = ()
+    outside_articles: tuple[tuple[str, str, str], ...] = ()  # (path, title, reason) outside the window
     language: str = "en"
     max_ideas: int | None = None
     over_cap: int = 0
@@ -39,6 +43,28 @@ class ReportData:
 def render_no_articles_report(agent_label: str) -> str:
     """The report for a current graph that holds no Articles."""
     return f"# Idea Report\nAgent: {agent_label}\n\nNo Articles were found.\n"
+
+
+def render_empty_window_report(
+    agent_label: str,
+    cutoff: str,
+    outside_articles: tuple[tuple[str, str, str], ...],
+) -> str:
+    """The report for a window that holds no Article: every Article is
+    named with the reason it is out, and no Agent was asked (#63)."""
+    lines = ["# Idea Report", f"Agent: {agent_label}", ""]
+    lines.append(
+        f"No Article was published on or after {cutoff}: no Ideas were proposed "
+        "and no Agent was asked."
+    )
+    lines.append("")
+    lines.append(_OUTSIDE_WINDOW_HEADER)
+    for path, title, reason in outside_articles:
+        lines.append(f"- {title or path} (`{path}`) — {reason}")
+    return "\n".join(lines) + "\n"
+
+
+_OUTSIDE_WINDOW_HEADER = "## Articles outside the window (not sent to the Agent)"
 
 
 def render_report(data: ReportData) -> str:
@@ -67,6 +93,12 @@ def render_report(data: ReportData) -> str:
     for path, title in data.articles:
         lines.append(f"- {title or path} (`{path}`)")
     lines.append("")
+
+    if data.outside_articles:
+        lines.append(_OUTSIDE_WINDOW_HEADER)
+        for path, title, reason in data.outside_articles:
+            lines.append(f"- {title or path} (`{path}`) — {reason}")
+        lines.append("")
 
     if data.removed_articles:
         lines.append("## Articles removed since the previous idea run")

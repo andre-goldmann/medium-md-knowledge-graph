@@ -1,15 +1,18 @@
 """The idea-run state: what the last successful run remembers.
 
 A later run compares itself against this state — Article hashes, report
-language, processing version, Concept filter, platform description, and the
-Agent that was asked — and skips the Agent when nothing differs and force
-was not set. Anything that changed makes the run stale and the Agent is
-asked again. Both Agents share the one Idea history.
+language, processing version, Concept filter, publication-date cutoff, the
+platform description, and the Agent that was asked — and skips the Agent
+when nothing differs and force was not set. Anything that changed makes the
+run stale and the Agent is asked again. A remembered run with no cutoff
+(one from before the window existed) counts as stale too. Both Agents share
+the one Idea history.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from ..settings import Settings
@@ -24,6 +27,7 @@ class IdeaRunState:
     processing_version: str = ""
     platform_description: str = ""
     concept_filter: tuple[str, ...] = ()
+    after: str = ""
     article_hashes: dict[str, str] = field(default_factory=dict)
     agent: str = ""
     completed_at: str = ""
@@ -49,6 +53,7 @@ def load_run_state(output_dir: Path) -> IdeaRunState | None:
         processing_version=str(payload.get("processing_version", "")),
         platform_description=str(payload.get("platform_description", "")),
         concept_filter=normalize_filter(tuple(str(word) for word in concept_filter)),
+        after=str(payload.get("after", "")),
         article_hashes={
             str(path): str(content_hash) for path, content_hash in hashes.items()
         },
@@ -65,6 +70,7 @@ def write_run_state(output_dir: Path, state: IdeaRunState) -> None:
             "processing_version": state.processing_version,
             "platform_description": state.platform_description,
             "concept_filter": list(state.concept_filter),
+            "after": state.after,
             "article_hashes": state.article_hashes,
             "agent": state.agent,
             "completed_at": state.completed_at,
@@ -78,14 +84,17 @@ def build_run_state(
     article_hashes: dict[str, str],
     concept_filter: tuple[str, ...],
     agent: str,
+    after: date,
 ) -> IdeaRunState:
     from .state_clock import completed_at
+    from .window import format_after_flag
 
     return IdeaRunState(
         language=settings.ideas.language,
         processing_version=settings.pipeline.processing_version,
         platform_description=settings.ideas.platform_description,
         concept_filter=normalize_filter(concept_filter),
+        after=format_after_flag(after),
         article_hashes=dict(article_hashes),
         agent=agent,
         completed_at=completed_at(),
@@ -109,6 +118,7 @@ def evaluate_staleness(
     article_hashes: dict[str, str],
     concept_filter: tuple[str, ...],
     agent: str = "",
+    after: date,
 ) -> Staleness:
     """Compare the last successful run against this one.
 
@@ -116,6 +126,9 @@ def evaluate_staleness(
     (no state) is always stale. The Agent is part of the comparison: asking
     a different Agent than last time makes the run stale, and so does a
     previous run that remembers no Agent (one from before Agents existed).
+    The publication-date cutoff is part of it too: a different ``--after``
+    makes the run stale, and so does a previous run that remembers no
+    cutoff (one from before the window existed).
     """
     if state is None:
         return Staleness(
@@ -145,6 +158,12 @@ def evaluate_staleness(
             f"[{', '.join(state.concept_filter) or 'none'}] to "
             f"[{', '.join(current_filter) or 'none'}]"
         )
+
+    from .window import format_after_flag
+
+    current_after = format_after_flag(after)
+    if state.after != current_after:
+        reasons.append(f"cutoff changed from {state.after or 'none'} to {current_after}")
 
     previous = state.article_hashes
     added = sorted(set(article_hashes) - set(previous))

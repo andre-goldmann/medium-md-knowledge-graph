@@ -10,6 +10,10 @@ An offline reading of Medium articles saved as Markdown: a graph of articles and
 A Medium post saved as Markdown. It has a title, and it may have an author, a publication date, and a canonical URL. The file is never modified.
 _Avoid_: file, document, page, post
 
+**Publication date**:
+The calendar day an Article was published. A relative day in the file is counted back from the day of the email the Article arrived in, and that day stays fixed. Some Articles have none.
+_Avoid_: Veröffentlicht, timestamp
+
 **Concept**:
 A canonical name from the controlled vocabulary for something Articles mention, such as a technology or a design approach, together with its aliases.
 _Avoid_: topic, idea, keyword, tag, candidate
@@ -37,7 +41,7 @@ A project, repository, tool, framework, or MCP server named in an Article. It ma
 _Avoid_: idea, concept
 
 **Article brief**:
-The stored reading of one Article: a paraphrase, the problem, the approach, and its Mentioned projects. A later run can use it in place of the file.
+The stored reading of one Article: a paraphrase, the problem, the approach, and its Mentioned projects. The Agent writes it from the Article, and a later run uses it in place of the file.
 _Avoid_: summary, excerpt, article
 
 **Idea history**:

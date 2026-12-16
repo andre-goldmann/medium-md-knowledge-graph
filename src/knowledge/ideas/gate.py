@@ -23,12 +23,19 @@ RUN_PIPELINE_HINT = "Run the graph pipeline ('knowledge run') first."
 
 @dataclass(frozen=True)
 class GraphArticle:
-    """One Article the graph holds, as the ideas command sees it."""
+    """One Article the graph holds, as the ideas command sees it.
+
+    ``published_at`` and ``email_digest_subject`` are the values the graph
+    stored for the Article; the ideas window reads them, never the Markdown
+    file (#63).
+    """
 
     article_id: int
     path: str
     title: str
     content_hash: str
+    published_at: str = ""
+    email_digest_subject: str = ""
 
 
 @dataclass(frozen=True)
@@ -64,6 +71,8 @@ def check_graph_currency(settings: Settings) -> GraphCurrency:
                 path=article.path,
                 title=article.title,
                 content_hash=article.content_hash,
+                published_at=article.published_at,
+                email_digest_subject=article.email_digest_subject,
             )
             for article in database.list_articles(conn)
         )

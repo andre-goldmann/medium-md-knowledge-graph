@@ -11,9 +11,13 @@ Order of operations, each refusing before the next:
    the currency error even when --agent is also missing or unknown.
 3. The Agent named on --agent must be an accepted value; the refusal happens
    before any Article text is sent and leaves previous artifacts in place.
-4. A current graph with no Articles writes an Idea report that says so (and
+4. The --after day must be a real day written day.month.year; the refusal
+   also happens before any Article text is sent and leaves previous
+   artifacts in place (#63).
+5. A current graph with no Articles writes an Idea report that says so (and
    names the Agent) and skips the ask.
-5. Otherwise the run decides staleness, asks the named Agent once, validates
+6. Otherwise the run decides staleness, keeps only the Articles published on
+   or after the cutoff day, asks the named Agent once about those, validates
    its output against the graph, and writes the artifacts.
 """
 
@@ -26,6 +30,7 @@ from . import artifacts
 from .client import agent_label, validate_agent
 from .gate import check_graph_currency, format_currency_error
 from .report import render_no_articles_report
+from .window import DEFAULT_AFTER, parse_after_flag
 
 
 def run_ideas(
@@ -34,6 +39,7 @@ def run_ideas(
     agent: str,
     force: bool = False,
     concept_filter: tuple[str, ...] = (),
+    after: str = "",
     client_factory=None,
 ) -> int:
     """Run one ideas invocation; returns the process exit code.
@@ -41,6 +47,8 @@ def run_ideas(
     ``agent`` names the Agent to ask (required; accepted value: ``zai``);
     ``force`` calls the Agent even when nothing is stale (#50);
     ``concept_filter`` restricts which Articles ground Ideas (#53);
+    ``after`` is the publication-date cutoff as typed on --after
+    (day.month.year; empty means the default day, 1 January 2026) (#63);
     ``client_factory`` builds the Agent client (#60) — the CLI passes the
     pi client, tests a fake.
     """
@@ -52,6 +60,8 @@ def run_ideas(
         raise RuntimeError(format_currency_error(currency))
 
     agent = validate_agent(agent)
+
+    cutoff = parse_after_flag(after) if after.strip() else DEFAULT_AFTER
 
     if not currency.articles:
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -70,6 +80,7 @@ def run_ideas(
         agent=agent,
         force=force,
         concept_filter=concept_filter,
+        cutoff=cutoff,
         client_factory=client_factory,
     )
 
