@@ -22,7 +22,10 @@ from knowledge.graph.relationships import (
     related_score,
     synthesize_related_reasons,
 )
-from knowledge.graph.stages import collect_article_vocabulary_mentions
+from knowledge.graph.run_stats import RunStats
+from knowledge.graph.stages import collect_article_vocabulary_mentions, stage_relationships
+from knowledge.storage import database
+from knowledge.storage.records import ConceptStatus, ExtractionMethod
 from knowledge.settings import (
     ConceptAnalysisSettings,
     MultiConceptRuleSettings,
@@ -201,6 +204,34 @@ def test_concept_idf_and_genericity():
     assert is_generic_concept(3, 4, 0.5) is True  # 0.75 > 0.5
     assert is_generic_concept(2, 4, 0.5) is False  # exactly 0.5 is not generic
     assert is_generic_concept(0, 4, 0.5) is False
+
+
+def test_conceptless_articles_count_in_corpus_statistics(settings):
+    """N is every stored article, not only those with approved mentions."""
+    conn = database.connect(":memory:")
+    try:
+        database.initialize_schema(conn)
+        ids = [
+            database.upsert_article(conn, f"a{index}.md", f"h{index}", title=f"A{index}")
+            for index in range(10)
+        ]
+        kafka = database.upsert_concept(conn, "Apache Kafka", "technology", ConceptStatus.APPROVED)
+        database.replace_article_mentions(
+            conn, ids[0], [(kafka, 3, False, True, ["kafka here"])], [], "v1"
+        )
+        database.replace_article_mentions(
+            conn, ids[1], [(kafka, 3, False, True, ["kafka there"])], [], "v1"
+        )
+        stage_relationships(
+            conn, settings, [], np.zeros((0, 1), dtype=np.float32), "m", "v1", RunStats()
+        )
+        shares = database.list_relationships(conn, SHARES_CONCEPT)
+        assert len(shares) == 1
+        shared = next(item for item in shares[0]["evidence"] if item["type"] == "SHARED_CONCEPT")
+        assert shared["concept"] == "Apache Kafka"
+        assert shared["idf"] == pytest.approx(np.log(5), rel=1e-3)
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------

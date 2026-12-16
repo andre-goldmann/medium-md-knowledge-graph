@@ -453,9 +453,10 @@ def stage_relationships(
         for row in database.resolved_internal_links(conn)
     ]
     concept_details = {
-        article_id: _concept_stats_from_rows(rows)
-        for article_id, rows in database.approved_concept_details_by_article(conn).items()
+        article.id: {} for article in database.list_articles(conn)
     }
+    for article_id, rows in database.approved_concept_details_by_article(conn).items():
+        concept_details[article_id] = _concept_stats_from_rows(rows)
     records, diagnostics = build_relationships(
         pair_matches,
         concept_details,
