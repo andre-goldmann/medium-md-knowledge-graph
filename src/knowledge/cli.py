@@ -10,6 +10,9 @@ Commands:
 - knowledge verify  runs the connection-validity suite of the two-suite
                     verifier on a labeled-pair benchmark against the stored
                     graph; exits 1 when the suite fails.
+- knowledge ideas  proposes product Ideas from the current graph via a
+                    configured local model; refuses when the graph is not
+                    current.
 """
 
 from __future__ import annotations
@@ -79,6 +82,11 @@ def main(argv: list[str] | None = None) -> int:
         help="JSONL benchmark of labeled article pairs (one per line)",
     )
 
+    subparsers.add_parser(
+        "ideas",
+        help="Propose product Ideas from the current graph via a configured local model",
+    )
+
     args = parser.parse_args(argv)
     settings = load_settings(args.config)
 
@@ -95,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
             return _eval(settings, args.pairs)
         if args.command == "verify":
             return _verify(settings, args.pairs)
+        if args.command == "ideas":
+            return _ideas(settings)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -221,6 +231,12 @@ def _verify(settings, pairs_path: str) -> int:
     print(format_report(report))
     result = report.connection_validity
     return 0 if result is not None and result.passed else 1
+
+
+def _ideas(settings) -> int:
+    from .ideas.run import run_ideas
+
+    return run_ideas(settings)
 
 
 def _export(settings) -> int:

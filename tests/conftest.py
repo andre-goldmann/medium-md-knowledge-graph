@@ -25,6 +25,7 @@ from knowledge.settings import (
     EmbeddingsSettings,
     ExportSettings,
     ExtractionSettings,
+    IdeasSettings,
     MultiConceptRuleSettings,
     OverlapRuleSettings,
     PathsSettings,
@@ -163,6 +164,7 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
         relationships=make_test_relationship_settings(),
         export=ExportSettings(),
         pipeline=PipelineSettings(processing_version="v1"),
+        ideas=IdeasSettings(output_dir=tmp_path / "local-medium-out"),
     )
     defaults.update(overrides)
     return Settings(paths=paths, **defaults)
@@ -275,6 +277,15 @@ def write_config_file(settings: Settings) -> str:
         },
         "export": {"related_top_n": settings.export.related_top_n},
         "pipeline": {"processing_version": settings.pipeline.processing_version},
+        "ideas": {
+            "model_endpoint": settings.ideas.model_endpoint,
+            "model_name": settings.ideas.model_name,
+            "output_dir": str(settings.ideas.output_dir),
+            "language": settings.ideas.language,
+            "max_ideas": settings.ideas.max_ideas,
+            "platform_description": settings.ideas.platform_description,
+            "request_timeout_seconds": settings.ideas.request_timeout_seconds,
+        },
     }
     config_path.write_text(yaml.safe_dump(payload), encoding="utf-8")
     return str(config_path)

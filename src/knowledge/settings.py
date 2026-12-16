@@ -128,6 +128,27 @@ class FeaturesSettings:
 
 
 @dataclass(frozen=True)
+class IdeasSettings:
+    """The ideas command: a configured local model proposes product Ideas
+    grounded in the current graph.
+
+    No model name is baked in: the developer configures endpoint and model.
+    A missing endpoint or model name makes the command refuse before any
+    Article text is sent.
+    """
+
+    model_endpoint: str = ""  # local OpenAI-compatible base URL, e.g. http://localhost:11434/v1
+    model_name: str = ""  # chosen by the developer; empty refuses the run
+    output_dir: Path = Path("local-medium-out")
+    language: str = "en"  # report language: "en" or "de"
+    max_ideas: int = 15
+    platform_description: str = (
+        "the existing sales platform of about 25 Spring Boot services and 2 Angular frontends"
+    )
+    request_timeout_seconds: int = 600
+
+
+@dataclass(frozen=True)
 class Settings:
     paths: PathsSettings = PathsSettings()
     chunking: ChunkingSettings = ChunkingSettings()
@@ -138,6 +159,7 @@ class Settings:
     pipeline: PipelineSettings = PipelineSettings()
     traversal: TraversalSettings = TraversalSettings()
     features: FeaturesSettings = FeaturesSettings()
+    ideas: IdeasSettings = IdeasSettings()
 
 
 def _build(cls: type, raw: Any):
@@ -199,6 +221,9 @@ def load_settings(config_path: str | Path) -> Settings:
         exclude_dirs=tuple(paths.exclude_dirs),
     )
 
+    ideas = _build(IdeasSettings, raw.get("ideas"))
+    ideas = replace(ideas, output_dir=Path(ideas.output_dir))
+
     return Settings(
         paths=paths,
         chunking=_build(ChunkingSettings, _normalize_chunking_raw(raw.get("chunking"))),
@@ -209,5 +234,6 @@ def load_settings(config_path: str | Path) -> Settings:
         pipeline=_build(PipelineSettings, raw.get("pipeline")),
         traversal=_build(TraversalSettings, raw.get("traversal")),
         features=_build(FeaturesSettings, raw.get("features")),
+        ideas=ideas,
     )
 

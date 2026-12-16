@@ -1,0 +1,139 @@
+"""Graph-currency gate for the ideas command.
+
+The ideas command never re-ingests: it proposes Ideas only from a graph that
+matches the Articles on disk. A missing database, an Article added, removed,
+or changed since the last graph run, or a stored processing version that
+differs from the configured one all make the graph stale, and the command
+refuses — telling the developer to run the graph pipeline — without writing
+any Idea artifact.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..graph.builder import scan_article_files, sha256_file
+from ..settings import Settings
+from ..storage import database
+
+RUN_PIPELINE_HINT = "Run the graph pipeline ('knowledge run') first."
+
+
+@dataclass(frozen=True)
+class GraphArticle:
+    """One Article the graph holds, as the ideas command sees it."""
+
+    article_id: int
+    path: str
+    title: str
+    content_hash: str
+
+
+@dataclass(frozen=True)
+class GraphCurrency:
+    """The verdict on whether the graph matches the Articles on disk.
+
+    ``articles`` are the graph's Articles (id, path, title, hash) and
+    ``stored_processing_version`` is the processing version recorded by the
+    last graph run; both are empty when the graph is missing.
+    """
+
+    current: bool
+    reasons: tuple[str, ...]
+    articles: tuple[GraphArticle, ...] = ()
+    stored_processing_version: str = ""
+
+
+def check_graph_currency(settings: Settings) -> GraphCurrency:
+    """Compare the graph against the articles directory and the configured
+    processing version."""
+    db_path = Path(settings.paths.database_path)
+    if not db_path.exists() or not _schema_present(db_path):
+        return GraphCurrency(
+            current=False,
+            reasons=(f"no knowledge database found at '{db_path}'",),
+        )
+
+    conn = database.connect(db_path)
+    try:
+        articles = tuple(
+            GraphArticle(
+                article_id=article.id,
+                path=article.path,
+                title=article.title,
+                content_hash=article.content_hash,
+            )
+            for article in database.list_articles(conn)
+        )
+        state = database.load_processing_state(conn)
+    finally:
+        conn.close()
+
+    reasons: list[str] = []
+
+    disk_hashes = {
+        str(path.relative_to(settings.paths.articles_dir).as_posix()): sha256_file(path)
+        for path in scan_article_files(
+            settings.paths.articles_dir, settings.paths.exclude_dirs
+        )
+    }
+    graph_hashes = {article.path: article.content_hash for article in articles}
+
+    added = sorted(set(disk_hashes) - set(graph_hashes))
+    for path in added:
+        reasons.append(f"article on disk is not in the graph: {path}")
+    removed = sorted(set(graph_hashes) - set(disk_hashes))
+    for path in removed:
+        reasons.append(f"article in the graph is missing from disk: {path}")
+    changed = sorted(
+        path
+        for path in set(disk_hashes) & set(graph_hashes)
+        if disk_hashes[path] != graph_hashes[path]
+    )
+    for path in changed:
+        reasons.append(f"article changed since the last graph run: {path}")
+
+    stored_versions = {row["processing_version"] for row in state.values()}
+    if len(stored_versions) == 1:
+        stored_processing_version = next(iter(stored_versions))
+    else:
+        stored_processing_version = ""
+    configured_version = settings.pipeline.processing_version
+    if articles and not state:
+        reasons.append("graph articles carry no processing state")
+        stored_processing_version = ""
+    elif stored_processing_version != configured_version and articles:
+        reasons.append(
+            f"graph processing version '{stored_processing_version}' does not match "
+            f"the configured '{configured_version}'"
+        )
+
+    return GraphCurrency(
+        current=not reasons,
+        reasons=tuple(reasons),
+        articles=articles,
+        stored_processing_version=stored_processing_version,
+    )
+
+
+def format_currency_error(currency: GraphCurrency) -> str:
+    """The refusal message for a stale graph, ending in the single command
+    that makes the graph current."""
+    lines = ["The knowledge graph is not current; no Ideas were proposed."]
+    lines.extend(f"- {reason}" for reason in currency.reasons)
+    lines.append(RUN_PIPELINE_HINT)
+    return "\n".join(lines)
+
+
+def _schema_present(db_path: Path) -> bool:
+    """A database file without the articles/processing_state tables is no
+    graph at all."""
+    conn = sqlite3.connect(db_path)
+    try:
+        rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        tables = {row[0] for row in rows}
+        return "articles" in tables and "processing_state" in tables
+    finally:
+        conn.close()
