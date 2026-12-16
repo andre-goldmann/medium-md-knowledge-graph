@@ -39,6 +39,7 @@ class ReportData:
     excluded_articles: tuple[tuple[str, str], ...] = ()
     language: str = "en"
     max_ideas: int | None = None
+    over_cap: int = 0
 
 
 def render_no_articles_report() -> str:
@@ -58,6 +59,11 @@ def render_report(data: ReportData) -> str:
         f"{len(data.articles)} Article(s) read; "
         f"{len(data.published)} Idea{cap} proposed; {len(data.dropped)} dropped."
     )
+    if data.over_cap:
+        lines.append(
+            f"{data.over_cap} Idea(s) with lower ratings were cut by the cap "
+            f"of {data.max_ideas} and were not published."
+        )
     lines.append("")
 
     lines.append("## Articles read")

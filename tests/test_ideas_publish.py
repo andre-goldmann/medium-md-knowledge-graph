@@ -97,18 +97,19 @@ def test_first_run_publishes_report_ideas_and_history(populated, ideas_settings)
     out = settings.ideas.output_dir
 
     ideas_payload = json.loads((out / artifacts.IDEAS_NAME).read_text(encoding="utf-8"))
+    # Ranked per #52: rating 5 before rating 4.
     assert [idea["name"] for idea in ideas_payload["ideas"]] == [
-        "Event Pipeline Assistant",
         "Streaming UI Monitor",
+        "Event Pipeline Assistant",
     ]
-    assert ideas_payload["ideas"][1]["rating"] == 5
+    assert ideas_payload["ideas"][0]["rating"] == 5
 
     history_payload = json.loads((out / artifacts.HISTORY_NAME).read_text(encoding="utf-8"))
     assert [entry["name"] for entry in history_payload["ideas"]] == [
-        "Event Pipeline Assistant",
         "Streaming UI Monitor",
+        "Event Pipeline Assistant",
     ]
-    assert history_payload["ideas"][0]["pitch"] == "One line for Event Pipeline Assistant"
+    assert history_payload["ideas"][0]["pitch"] == "One line for Streaming UI Monitor"
 
     report = (out / artifacts.REPORT_NAME).read_text(encoding="utf-8")
     assert "## Ideas" in report

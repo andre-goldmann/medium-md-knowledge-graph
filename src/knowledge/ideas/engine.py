@@ -23,6 +23,7 @@ from . import history as history_module
 from . import state as state_module
 from .gate import GraphCurrency
 from .model import apply_history, parse_model_response, validate_ideas
+from . import ranking as ranking_module
 from .report import ReportData, render_report
 
 
@@ -125,6 +126,9 @@ def run_model_pass(
     )
     published, history_dropped = apply_history(combination_check.ideas, history)
     dropped = outcome.dropped + combination_check.dropped + history_dropped
+    published, over_cap = ranking_module.rank_and_cap(
+        published, max_ideas=settings.ideas.max_ideas
+    )
 
     new_briefs = briefs_module.parse_briefs(
         payload.get("briefs"),
@@ -153,6 +157,7 @@ def run_model_pass(
                 dropped=dropped,
                 rejected_blocks=outcome.rejected_blocks,
                 removed_articles=staleness.removed_articles,
+                over_cap=over_cap,
                 language=language,
                 max_ideas=settings.ideas.max_ideas,
             )
