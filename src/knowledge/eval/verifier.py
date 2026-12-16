@@ -365,6 +365,10 @@ class _RelationPolicy:
     forbidden: tuple[LinkKind, ...]
     scores_listed_concepts: bool
 
+    def forbidden_kinds_present(self, presence: Mapping[LinkKind, bool]) -> tuple[LinkKind, ...]:
+        """The forbidden kinds the presence map carries, in forbidden order."""
+        return tuple(kind for kind in self.forbidden if presence[kind])
+
     def failure_reasons(self, presence: Mapping[LinkKind, bool]) -> tuple[str, ...]:
         """Reason strings this relation records against a presence map: one
         per required kind the map lacks and one per forbidden kind it
@@ -376,14 +380,13 @@ class _RelationPolicy:
         ]
         reasons.extend(
             f"forbidden {_LINK_REASON_LABELS[kind]} link"
-            for kind in self.forbidden
-            if presence[kind]
+            for kind in self.forbidden_kinds_present(presence)
         )
         return tuple(reasons)
 
     def has_forbidden_link(self, presence: Mapping[LinkKind, bool]) -> bool:
         """Whether the presence map carries a link this relation forbids."""
-        return any(presence[kind] for kind in self.forbidden)
+        return bool(self.forbidden_kinds_present(presence))
 
 
 _LINK_REASON_LABELS: Mapping[LinkKind, str] = {
