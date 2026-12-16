@@ -11,8 +11,9 @@ Commands:
                     verifier on a labeled-pair benchmark against the stored
                     graph; exits 1 when the suite fails.
 - knowledge ideas  proposes product Ideas from the current graph by asking
-                    one Agent named on the command (--agent zai asks z.ai);
-                    refuses when the graph is not current.
+                    one Agent named on the command (--agent zai asks z.ai,
+                    --agent grok asks Grok); refuses when the graph is not
+                    current.
 """
 
 from __future__ import annotations
@@ -85,13 +86,14 @@ def main(argv: list[str] | None = None) -> int:
     ideas_parser = subparsers.add_parser(
         "ideas",
         help="Propose product Ideas from the current graph by asking one Agent "
-        "named on the command (--agent zai asks z.ai through the pi CLI)",
+        "named on the command (--agent zai asks z.ai through the pi CLI; "
+        "--agent grok asks Grok through the agent CLI)",
     )
     ideas_parser.add_argument(
         "--agent",
         default="",
         metavar="AGENT",
-        help="The Agent to ask for Ideas (required; accepted value: zai)",
+        help="The Agent to ask for Ideas (required; accepted values: zai, grok)",
     )
     ideas_parser.add_argument(
         "--force",

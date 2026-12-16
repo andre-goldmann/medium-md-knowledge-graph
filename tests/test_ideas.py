@@ -152,13 +152,13 @@ def test_empty_graph_with_missing_agent_still_refuses(
     assert not settings.ideas.output_dir.exists()
 
 
-@pytest.mark.parametrize("agent", ["", "grok", "ollama"])
+@pytest.mark.parametrize("agent", ["", "ollama"])
 def test_missing_or_unknown_agent_refuses_before_any_ask(
     populated_with_ideas, article_snapshot, capsys, agent
 ):
-    """A missing or unknown --agent (including grok, not available yet)
-    refuses before any completion: it names zai as the accepted value, says
-    that no Ideas were written, and leaves previous artifacts in place."""
+    """A missing or unknown --agent refuses before any completion: it names
+    the accepted values (zai and grok), says that no Ideas were written, and
+    leaves previous artifacts in place."""
     settings, config_file = populated_with_ideas
     out = _write_previous_artifacts(settings)
     before = article_snapshot(settings)
@@ -168,7 +168,7 @@ def test_missing_or_unknown_agent_refuses_before_any_ask(
         argv += ["--agent", agent]
     assert cli.main(argv) == 1
     err = capsys.readouterr().err
-    assert "zai" in err
+    assert "zai" in err and "grok" in err
     assert "No Ideas were written" in err
     if agent:
         assert f"Unknown Agent '{agent}'" in err

@@ -46,6 +46,8 @@ knowledge export
 # Propose product Ideas from the current graph by asking one Agent (see the
 # ideas section below). Refuses when the graph is not current.
 knowledge ideas --agent zai
+# Ask Grok instead — the same command, a different Agent:
+knowledge ideas --agent grok
 # Restrict which Articles ground Ideas by Concept (name or alias; repeatable):
 knowledge ideas --agent zai --concept kafka --concept "Domain-Driven Design"
 # Ask for a fresh set of Ideas even when nothing changed:
@@ -65,7 +67,7 @@ Use `--config path/to/settings.yaml` to point the CLI at a different configurati
 | `knowledge search "<query>"` | FTS5 search across articles, chunks, and concepts, returning ranked hits |
 | `knowledge eval --pairs file.yaml` | Evaluate relationship quality on labeled article pairs |
 | `knowledge verify [--pairs file.jsonl]` | Run the connection-validity suite of the two-suite verifier on the labeled-pair benchmark (default: `articles/evals/connection-validity.pairs.jsonl`) against the stored graph; exits 1 when the suite fails |
-| `knowledge ideas [--agent AGENT] [--force] [--concept WORD]` | Propose product Ideas from the current graph by asking one Agent named on the command (`--agent zai` asks z.ai through the installed `pi` CLI; a missing or unknown value refuses before any Article text is sent); refuses when the graph is not current, skips the Agent when nothing changed, and validates every Idea against the graph (grounding Articles, pairwise Combination evidence, repository URLs, ratings, names) |
+| `knowledge ideas [--agent AGENT] [--force] [--concept WORD]` | Propose product Ideas from the current graph by asking one Agent named on the command (`--agent zai` asks z.ai through the installed `pi` CLI; `--agent grok` asks Grok through the installed `agent` CLI; a missing or unknown value refuses before any Article text is sent); refuses when the graph is not current, skips the Agent when nothing changed, and validates every Idea against the graph (grounding Articles, pairwise Combination evidence, repository URLs, ratings, names) |
 
 ### Beyond the CLI
 
@@ -89,16 +91,20 @@ Configuration lives in `config/settings.yaml` (paths, chunking, thresholds, `pro
 `knowledge ideas` turns the saved reading into product proposals without a
 second ingestion pipeline: the graph stays the only Article index, `knowledge
 run` never calls a model, and the ideas command asks one Agent named on the
-command — `--agent zai` asks z.ai through the installed `pi` CLI as one
+command. `--agent zai` asks z.ai through the installed `pi` CLI as one
 headless completion (the `glm-5.4` model id, thinking off, tools off, no
-saved session, and this repo's agent instructions not loaded; Article text
-goes out as data in a prompt file, and the ask stops at the 600-second
-timeout). `--agent` is required: a missing value or an unknown one refuses
-before any Article text is sent, leaves the previous Idea report, Ideas, and
-Idea history in place, and no Agent is asked. It refuses unless the graph
-is current (matching Article paths, content hashes, and processing version —
-it then tells you to run `knowledge run`), and it writes its artifacts outside
-`articles/`, into `ideas.output_dir` (default `local-medium-out`):
+saved session, and this repo's agent instructions not loaded); `--agent
+grok` asks Grok through the installed `agent` CLI the same way (no model
+flag, so the CLI default `grok-4.7` with fast mode off is used; tools off
+including web search, memory off, no session kept, and this repo's agent
+instructions not loaded). For both Agents the Article text goes out as data
+in a prompt file, and the ask stops at the 600-second timeout. `--agent` is
+required: a missing value or an unknown one refuses before any Article text
+is sent, leaves the previous Idea report, Ideas, and Idea history in place,
+and no Agent is asked. It refuses unless the graph is current (matching
+Article paths, content hashes, and processing version — it then tells you
+to run `knowledge run`), and it writes its artifacts outside `articles/`,
+into `ideas.output_dir` (default `local-medium-out`):
 
 | Artifact | Description |
 |---|---|
