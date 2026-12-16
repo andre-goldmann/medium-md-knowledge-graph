@@ -4,11 +4,176 @@ The report is the human-readable account of one ideas run: the Articles it
 read, the Ideas it proposes (with the proposal fields presented as the
 model's proposal, never as claims the Articles made), the evidence behind
 each Combination, and everything the command dropped and why.
+
+Sections render only when they carry content: a first run shows no removed
+Articles and no Concept filter, a filtered run lists what the filter left
+out, and a run whose library is empty says so and stops there.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .model import Idea, PairEvidence
+
+
+@dataclass(frozen=True)
+class FilterHit:
+    """How one Concept-filter word matched (#53)."""
+
+    word: str
+    kind: str  # "exact" | "close_variant" | "no_match"
+    concept: str = ""
+
+
+@dataclass(frozen=True)
+class ReportData:
+    """Everything one report renders."""
+
+    articles: tuple[tuple[str, str], ...] = ()  # (path, title) read this run
+    published: tuple[Idea, ...] = ()
+    dropped: tuple[tuple[str, str], ...] = ()
+    rejected_blocks: tuple[tuple[str, str], ...] = ()
+    removed_articles: tuple[str, ...] = ()
+    filter_hits: tuple[FilterHit, ...] = ()
+    excluded_articles: tuple[tuple[str, str], ...] = ()
+    language: str = "en"
+    max_ideas: int | None = None
 
 
 def render_no_articles_report() -> str:
     """The report for a current graph that holds no Articles."""
     return "# Idea Report\n\nNo Articles were found.\n"
+
+
+def render_report(data: ReportData) -> str:
+    lines: list[str] = ["# Idea Report", ""]
+
+    if not data.articles:
+        lines.append("No Articles were found.")
+        return "\n".join(lines) + "\n"
+
+    cap = f" of at most {data.max_ideas}" if data.max_ideas is not None else ""
+    lines.append(
+        f"{len(data.articles)} Article(s) read; "
+        f"{len(data.published)} Idea{cap} proposed; {len(data.dropped)} dropped."
+    )
+    lines.append("")
+
+    lines.append("## Articles read")
+    for path, title in data.articles:
+        lines.append(f"- {title or path} (`{path}`)")
+    lines.append("")
+
+    if data.removed_articles:
+        lines.append("## Articles removed since the previous idea run")
+        for path in data.removed_articles:
+            lines.append(f"- `{path}`")
+        lines.append("")
+
+    if data.filter_hits:
+        lines.append("## Concept filter")
+        for hit in data.filter_hits:
+            if hit.kind == "exact":
+                lines.append(f"- '{hit.word}' matched the concept {hit.concept} (exact hit)")
+            elif hit.kind == "close_variant":
+                lines.append(
+                    f"- '{hit.word}' matched the concept {hit.concept} via alias (close variant)"
+                )
+            else:
+                lines.append(
+                    f"- '{hit.word}' matched no concept name or alias (selects nothing)"
+                )
+        lines.append("")
+
+    if data.excluded_articles:
+        lines.append("## Articles outside the filter (ground no Idea)")
+        for path, title in data.excluded_articles:
+            lines.append(f"- {title or path} (`{path}`)")
+        lines.append("")
+
+    lines.append("## Ideas")
+    if not data.published:
+        lines.append("_No Ideas were published from this run._")
+        lines.append("")
+    for index, idea in enumerate(data.published, start=1):
+        lines.extend(_render_idea(index, idea))
+        lines.append("")
+
+    if data.dropped:
+        lines.append("## Dropped Ideas")
+        for name, reason in data.dropped:
+            lines.append(f"- {name}: {reason}")
+        lines.append("")
+
+    if data.rejected_blocks:
+        lines.append("## Rejected building blocks")
+        for idea_name, reason in data.rejected_blocks:
+            lines.append(f"- In {idea_name}: {reason}")
+        lines.append("")
+
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+_KIND_LABELS = {
+    "shared_concept": "shared concept",
+    "explicit_link": "explicit link",
+    "semantic_similarity": "semantic similarity",
+}
+
+
+def _render_idea(index: int, idea: Idea) -> list[str]:
+    kind = "Combination" if idea.is_combination else "Single-article Idea"
+    lines = [f"### {index}. {idea.name} ({kind})", ""]
+    if idea.pitch:
+        lines.append(f"Pitch: {idea.pitch}")
+    if idea.problem:
+        lines.append(f"Problem: {idea.problem}")
+    lines.append(f"Rating: {idea.rating}/5 — {idea.rating_rationale or '(no rationale)'}")
+    lines.append("")
+    lines.append("Articles:")
+    for path in idea.articles:
+        lines.append(f"- `{path}`")
+    if idea.building_blocks:
+        lines.append("")
+        lines.append("Building blocks (Mentioned projects):")
+        for block in idea.building_blocks:
+            if block.url:
+                lines.append(f"- {block.name} ({block.url})")
+            else:
+                lines.append(f"- {block.name}")
+    if idea.pair_evidence:
+        lines.append("")
+        lines.append("Combination evidence:")
+        for item in idea.pair_evidence:
+            lines.append(f"- {_render_evidence(item)}")
+    if idea.builds_on:
+        lines.append("")
+        lines.append(f"Builds on the earlier Idea '{idea.builds_on}'.")
+    lines.append("")
+    lines.append("Proposal (the model's proposal, not claims the articles made):")
+    for label, value in (
+        ("Solution", idea.solution),
+        ("Target group", idea.target_group),
+        ("Monetization", idea.monetization),
+        ("MVP scope", idea.mvp_scope),
+        ("Effort", idea.effort),
+    ):
+        if value:
+            lines.append(f"- {label}: {value}")
+    if idea.platform_fit:
+        lines.append(f"- Platform fit: {idea.platform_fit}")
+    else:
+        lines.append("- Platform fit: none")
+    return lines
+
+
+def _render_evidence(item: PairEvidence) -> str:
+    pair = f"`{item.article_a}` + `{item.article_b}`"
+    label = _KIND_LABELS.get(item.kind, item.kind)
+    if item.kind == "shared_concept":
+        return f"- {pair} — {label}: {item.concept}"
+    if item.kind == "explicit_link":
+        return f"{pair} — {label}: links to `{item.link_target}`"
+    score = f" (score {item.score})" if item.score is not None else ""
+    return f"{pair} — {label}: '{item.source_section}' / '{item.target_section}'{score}"
