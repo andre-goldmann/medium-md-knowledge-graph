@@ -10,7 +10,9 @@ paths:
 
 pipeline:
   # Manual bump triggers full reprocessing of every article on the next run.
-  processing_version: "v1"
+  # v2: expanded controlled vocabulary (AI/LLM domain) + recalibrated
+  # relationship thresholds; reprocesses articles to re-extract concepts.
+  processing_version: "v2"
 
 chunking:
   target_tokens: 190
@@ -31,11 +33,15 @@ embeddings:
 relationships:
   top_k_chunk_matches: 3
   related_to:
-    minimum_semantic_similarity: 0.75
+    # v2 calibration on the 15-article corpus: pair scores max out around 0.76
+    # (top-3 chunk-match mean), so 0.60 admits ~1/3 of pairs with evidence.
+    minimum_semantic_similarity: 0.60
     minimum_shared_concepts: 1
   similar_to:
     minimum_chunk_similarity: 0.5
-    minimum_article_similarity: 0.85
+    # v2: 0.85 was unreachable (max observed pair score 0.76); 0.65 keeps the
+    # top ~15% of pairs as SEMANTICALLY_SIMILAR edges.
+    minimum_article_similarity: 0.65
 
 export:
   related_top_n: 10

@@ -43,14 +43,18 @@ class EmbeddingsSettings:
 
 @dataclass(frozen=True)
 class RelatedToSettings:
-    minimum_semantic_similarity: float = 0.75
+    # Calibrated on the 15-article corpus: pair scores max out around 0.76
+    # (top-3 chunk-match mean), so 0.60 admits ~1/3 of pairs with evidence.
+    minimum_semantic_similarity: float = 0.60
     minimum_shared_concepts: int = 1
 
 
 @dataclass(frozen=True)
 class SimilarToSettings:
     minimum_chunk_similarity: float = 0.5
-    minimum_article_similarity: float = 0.85
+    # 0.85 was unreachable (max observed pair score 0.76); 0.65 keeps the top
+    # ~15% of pairs as SEMANTICALLY_SIMILAR edges.
+    minimum_article_similarity: float = 0.65
 
 
 @dataclass(frozen=True)
@@ -67,7 +71,7 @@ class ExportSettings:
 
 @dataclass(frozen=True)
 class PipelineSettings:
-    processing_version: str = "v1"
+    processing_version: str = "v2"
 
 
 @dataclass(frozen=True)
