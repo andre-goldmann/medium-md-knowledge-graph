@@ -2,12 +2,13 @@
 
 A second run with nothing stale skips the Agent and rewrites nothing. Any
 change — an added, removed, or changed Article, the report language, the
-processing version, the platform description, later the Concept filter —
-makes the run stale and asks the Agent, sending changed Articles in full
-and unchanged Articles as their stored briefs. Names already in the Idea
-history are omitted, an overlap that adds an Article or a Mentioned project
-is renamed and pointed at the earlier Idea, and deleting a name from the
-history reopens it.
+processing version, the platform description, the Concept filter, or the
+Agent that was asked — makes the run stale and asks the Agent, sending
+changed Articles in full and unchanged Articles as their stored briefs. A
+previous run that remembers no Agent counts as stale too. Names already in
+the one shared Idea history are omitted no matter which Agent was asked, an
+overlap that adds an Article or a Mentioned project is renamed and pointed
+at the earlier Idea, and deleting a name from the history reopens it.
 """
 
 import json
@@ -91,8 +92,8 @@ def ideas_settings(make_custom_settings):
     return factory
 
 
-def _run(settings, client, *, force: bool = False):
-    return run_ideas(settings, agent="zai", force=force, client_factory=lambda agent: client)
+def _run(settings, client, *, agent: str = "zai", force: bool = False):
+    return run_ideas(settings, agent=agent, force=force, client_factory=lambda asked: client)
 
 
 def _first_run(settings, ideas=None):
@@ -124,8 +125,91 @@ def test_second_run_with_nothing_stale_skips_the_model(populated, ideas_settings
     out = capsys.readouterr().out
     assert "No new Ideas were generated" in out
     assert "nothing changed since the last idea run" in out
-    assert fresh_client.calls == []  # the model was not called
+    # The skip message lists everything that is compared, including the Agent.
+    assert "(Articles, report language, processing version, Concept filter, " in out
+    assert "platform description, Agent)" in out
+    assert fresh_client.calls == []  # the Agent was not asked
     assert _artifact_snapshot(settings) == before  # nothing was rewritten
+
+
+def test_run_state_remembers_the_agent(populated, ideas_settings):
+    settings = ideas_settings()
+    _first_run(settings)
+
+    state = json.loads(
+        (settings.ideas.output_dir / artifacts.RUN_STATE_NAME).read_text(encoding="utf-8")
+    )
+    assert state["agent"] == "zai"
+
+
+def test_switching_the_agent_asks_again_without_force(populated, ideas_settings, capsys):
+    """Asking a different Agent makes the run stale on its own: the run asks
+    again without --force, says 'Agent changed', and the report and the run
+    state name the new Agent."""
+    settings = ideas_settings()
+    _first_run(settings)
+
+    grok_client = FakeClient(_model_response([_raw_idea("Grok Idea", [ARTICLE_A])], []))
+    assert _run(settings, grok_client, agent="grok") == 0
+    assert len(grok_client.calls) == 1  # asked again, no --force
+
+    out = capsys.readouterr().out
+    assert "stale: Agent changed" in out
+    report = (settings.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
+    assert report.splitlines()[1] == "Agent: Grok"
+    state = json.loads(
+        (settings.ideas.output_dir / artifacts.RUN_STATE_NAME).read_text(encoding="utf-8")
+    )
+    assert state["agent"] == "grok"
+
+
+def test_state_without_a_remembered_agent_is_stale(populated, ideas_settings, capsys):
+    """A run state from before Agents existed (no agent field) counts as
+    stale: the Agent is asked again and the state gains the agent."""
+    settings = ideas_settings()
+    _first_run(settings)
+
+    state_path = settings.ideas.output_dir / artifacts.RUN_STATE_NAME
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    del state["agent"]
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    client = FakeClient(_model_response([], []))
+    assert _run(settings, client) == 0
+    assert len(client.calls) == 1
+    assert "stale: Agent changed" in capsys.readouterr().out
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["agent"] == "zai"
+
+
+def test_history_is_shared_across_agents(populated, ideas_settings):
+    """Both Agents draw on the one Idea history: a name z.ai proposed is
+    omitted for Grok too, and Grok's new names join the same history."""
+    settings = ideas_settings()
+    _first_run(settings, ideas=[_raw_idea("Alpha", [ARTICLE_A])])
+    history_path = settings.ideas.output_dir / artifacts.HISTORY_NAME
+    assert [
+        entry["name"]
+        for entry in json.loads(history_path.read_text(encoding="utf-8"))["ideas"]
+    ] == ["Alpha"]
+
+    grok_client = FakeClient(
+        _model_response(
+            [_raw_idea("Alpha", [ARTICLE_A]), _raw_idea("Grok Idea", [ARTICLE_B])], []
+        )
+    )
+    assert _run(settings, grok_client, agent="grok") == 0
+
+    ideas_payload = json.loads(
+        (settings.ideas.output_dir / artifacts.IDEAS_NAME).read_text(encoding="utf-8")
+    )
+    assert [idea["name"] for idea in ideas_payload["ideas"]] == ["Grok Idea"]
+    report = (settings.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
+    assert "Alpha: name already in the Idea history" in report
+    assert [
+        entry["name"]
+        for entry in json.loads(history_path.read_text(encoding="utf-8"))["ideas"]
+    ] == ["Alpha", "Grok Idea"]
 
 
 def test_force_calls_the_model_even_when_nothing_is_stale(populated, ideas_settings):

@@ -110,9 +110,9 @@ into `ideas.output_dir` (default `local-medium-out`):
 |---|---|
 | `idea-report.md` | The human-readable Idea report: the Agent that was asked (once, on the line under the title), published Ideas with proposal fields, ratings, grounding Articles, Combination evidence, platform-fit marks, and every drop with its reason |
 | `ideas.json` | The Ideas published by that run, machine-readable |
-| `idea-history.json` | The Idea history (names, pitches, grounding); edit it by hand to reopen a name |
+| `idea-history.json` | The one shared Idea history (names, pitches, grounding) that both Agents draw on; edit it by hand to reopen a name |
 | `article-briefs.json` | The stored reading of every Article (paraphrase, problem, approach, Mentioned projects), regenerated only when an Article's hash changes |
-| `idea-run-state.json` | What the last successful run remembers; a run with nothing stale skips the Agent |
+| `idea-run-state.json` | What the last successful run remembers, including the Agent it asked; a run with nothing stale — same Articles, language, processing version, Concept filter, platform description, and Agent — skips the ask, and switching Agents asks again |
 
 A Combination is published only when every pair of its Articles has evidence
 in the graph — a shared Concept in at most half of the run's Articles, an

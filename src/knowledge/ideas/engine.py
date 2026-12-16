@@ -48,13 +48,14 @@ def run_model_pass(
         settings=settings,
         article_hashes=article_hashes,
         concept_filter=concept_filter,
+        agent=agent,
     )
 
     if not staleness.stale and not force:
         print(
             "No new Ideas were generated: nothing changed since the last idea run "
             "(Articles, report language, processing version, Concept filter, "
-            "platform description). Use --force to ask the Agent anyway."
+            "platform description, Agent). Use --force to ask the Agent anyway."
         )
         return 0
 
@@ -199,7 +200,7 @@ def run_model_pass(
     state_module.write_run_state(
         output_dir,
         state_module.build_run_state(
-            settings, article_hashes=article_hashes, concept_filter=concept_filter
+            settings, article_hashes=article_hashes, concept_filter=concept_filter, agent=agent
         ),
     )
 

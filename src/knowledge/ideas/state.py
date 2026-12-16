@@ -1,9 +1,10 @@
 """The idea-run state: what the last successful run remembers.
 
 A later run compares itself against this state — Article hashes, report
-language, processing version, Concept filter, and platform description — and
-skips the Agent when nothing differs and force was not set. Anything that
-changed makes the run stale and calls the model.
+language, processing version, Concept filter, platform description, and the
+Agent that was asked — and skips the Agent when nothing differs and force
+was not set. Anything that changed makes the run stale and the Agent is
+asked again. Both Agents share the one Idea history.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ class IdeaRunState:
     platform_description: str = ""
     concept_filter: tuple[str, ...] = ()
     article_hashes: dict[str, str] = field(default_factory=dict)
+    agent: str = ""
     completed_at: str = ""
 
 
@@ -50,6 +52,7 @@ def load_run_state(output_dir: Path) -> IdeaRunState | None:
         article_hashes={
             str(path): str(content_hash) for path, content_hash in hashes.items()
         },
+        agent=str(payload.get("agent", "")),
         completed_at=str(payload.get("completed_at", "")),
     )
 
@@ -63,13 +66,18 @@ def write_run_state(output_dir: Path, state: IdeaRunState) -> None:
             "platform_description": state.platform_description,
             "concept_filter": list(state.concept_filter),
             "article_hashes": state.article_hashes,
+            "agent": state.agent,
             "completed_at": state.completed_at,
         },
     )
 
 
 def build_run_state(
-    settings: Settings, *, article_hashes: dict[str, str], concept_filter: tuple[str, ...]
+    settings: Settings,
+    *,
+    article_hashes: dict[str, str],
+    concept_filter: tuple[str, ...],
+    agent: str,
 ) -> IdeaRunState:
     from .state_clock import completed_at
 
@@ -79,13 +87,14 @@ def build_run_state(
         platform_description=settings.ideas.platform_description,
         concept_filter=normalize_filter(concept_filter),
         article_hashes=dict(article_hashes),
+        agent=agent,
         completed_at=completed_at(),
     )
 
 
 @dataclass(frozen=True)
 class Staleness:
-    """Whether the run must call the model, and what changed."""
+    """Whether the Agent must be asked again, and what changed."""
 
     stale: bool
     reasons: tuple[str, ...] = ()
@@ -99,11 +108,14 @@ def evaluate_staleness(
     settings: Settings,
     article_hashes: dict[str, str],
     concept_filter: tuple[str, ...],
+    agent: str = "",
 ) -> Staleness:
     """Compare the last successful run against this one.
 
     ``article_hashes`` are the current graph's Article hashes; a first run
-    (no state) is always stale.
+    (no state) is always stale. The Agent is part of the comparison: asking
+    a different Agent than last time makes the run stale, and so does a
+    previous run that remembers no Agent (one from before Agents existed).
     """
     if state is None:
         return Staleness(
@@ -123,6 +135,8 @@ def evaluate_staleness(
         )
     if state.platform_description != settings.ideas.platform_description:
         reasons.append("platform description changed")
+    if state.agent != agent:
+        reasons.append("Agent changed")
 
     current_filter = normalize_filter(concept_filter)
     if state.concept_filter != current_filter:
