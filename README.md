@@ -46,6 +46,24 @@ knowledge export
 
 Use `--config path/to/settings.yaml` to point the CLI at a different configuration.
 
+### Available commands
+
+| Command | What it does |
+|---|---|
+| `knowledge run` | Run pipeline stages 1–7: parse, chunk, extract, embed, connect, export (incremental) |
+| `knowledge run --force` | Re-run everything even if nothing changed |
+| `knowledge report <id\|path\|title>` | Ranked, evidence-cited related-article report for one article |
+| `knowledge export` | Regenerate `concepts/*.md` and `export/related/*.md` without re-running pipeline stages |
+| `knowledge search "<query>"` | FTS5 search across articles, chunks, and concepts, returning ranked hits |
+| `knowledge eval --pairs file.yaml` | Evaluate relationship quality on labeled article pairs |
+| `knowledge verify [--pairs file.jsonl]` | Run the connection-validity suite of the two-suite verifier on the labeled-pair benchmark (default: `articles/evals/connection-validity.pairs.jsonl`) against the stored graph; exits 1 when the suite fails |
+
+### Beyond the CLI
+
+- **Obsidian vault**: `concepts/` and `export/related/` are Obsidian-compatible with `[[wikilinks]]`. Open the repo folder as a vault to get a clickable knowledge graph of your articles.
+- **Direct SQL**: `data/knowledge.db` is plain SQLite (articles, chunks, concepts, links, similarities, FTS tables) — queryable with any tool.
+- **Grow it**: drop new Markdown into `articles/` and re-run `knowledge run` — only changed articles are reprocessed and embeddings are cached.
+
 ## Outputs
 
 | Artifact | Location | Description |

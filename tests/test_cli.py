@@ -131,3 +131,100 @@ def test_export_regenerates_views_without_rerunning_stages(
     after = conn.execute("SELECT path, updated_at FROM processing_state ORDER BY path").fetchall()
     conn.close()
     assert before == after  # no stage was re-run
+
+
+def _write_pairs_jsonl(tmp_path, rows):
+    import json
+
+    path = tmp_path / "pairs.jsonl"
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    return path
+
+
+def _pair_row(pair_id, file_a, file_b, label, shared_concepts=()):
+    return {
+        "id": pair_id,
+        "article_a": {"file": file_a, "post_id": "aaa", "title": "A"},
+        "article_b": {"file": file_b, "post_id": "bbb", "title": "B"},
+        "label": label,
+        "evidence_a": [],
+        "evidence_b": [],
+        "shared_concepts": list(shared_concepts),
+        "hard_negative": False,
+    }
+
+
+def test_verify_command_passes_connection_validity(
+    benchmark_populated, config_file, tmp_path, capsys
+):
+    pairs = _write_pairs_jsonl(
+        tmp_path,
+        [
+            _pair_row(
+                "t-001",
+                "building-event-driven-microservices.md",
+                "streaming-data-with-apache-kafka.md",
+                "strongly_related",
+                shared_concepts=["Apache Kafka"],
+            ),
+            _pair_row(
+                "t-002",
+                "benchmark/cooking-soup-01.md",
+                "benchmark/hiking-trail-01.md",
+                "unrelated",
+            ),
+        ],
+    )
+
+    assert cli.main(["--config", str(config_file), "verify", "--pairs", str(pairs)]) == 0
+    out = capsys.readouterr().out
+    assert "answer faithfulness: NOT RUN" in out
+    assert "connection validity: PASS (2/2 pairs)" in out
+    assert "Verifying 2 pair(s)" in out
+
+
+def test_verify_command_fails_when_graph_contradicts_labels(
+    benchmark_populated, config_file, tmp_path, capsys
+):
+    # The graph links these two articles; labeling them unrelated must fail.
+    pairs = _write_pairs_jsonl(
+        tmp_path,
+        [
+            _pair_row(
+                "t-001",
+                "building-event-driven-microservices.md",
+                "streaming-data-with-apache-kafka.md",
+                "unrelated",
+            )
+        ],
+    )
+
+    assert cli.main(["--config", str(config_file), "verify", "--pairs", str(pairs)]) == 1
+    out = capsys.readouterr().out
+    assert "connection validity: FAIL (0/1 pairs)" in out
+    assert "forbidden same-theme link" in out
+
+
+def test_verify_command_fails_on_missing_article(
+    benchmark_populated, config_file, tmp_path, capsys
+):
+    pairs = _write_pairs_jsonl(
+        tmp_path,
+        [_pair_row("t-001", "missing-article.md", "benchmark/cooking-soup-01.md", "unrelated")],
+    )
+
+    assert cli.main(["--config", str(config_file), "verify", "--pairs", str(pairs)]) == 1
+    out = capsys.readouterr().out
+    assert "article not ingested: missing-article.md" in out
+
+
+def test_verify_command_reports_invalid_pairs_file_cleanly(
+    benchmark_populated, config_file, tmp_path, capsys
+):
+    pairs = _write_pairs_jsonl(
+        tmp_path,
+        [_pair_row("t-001", "a.md", "b.md", "best_friends")],
+    )
+
+    assert cli.main(["--config", str(config_file), "verify", "--pairs", str(pairs)]) == 1
+    assert "invalid pairs file" in capsys.readouterr().err

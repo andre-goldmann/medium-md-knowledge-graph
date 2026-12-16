@@ -7,6 +7,9 @@ Commands:
                     from the existing database without re-running stages.
 - knowledge export  regenerates concept pages and reports from the existing
                     database without re-running stages.
+- knowledge verify  runs the connection-validity suite of the two-suite
+                    verifier on a labeled-pair benchmark against the stored
+                    graph; exits 1 when the suite fails.
 """
 
 from __future__ import annotations
@@ -65,6 +68,17 @@ def main(argv: list[str] | None = None) -> int:
         help="YAML file with labeled article pairs",
     )
 
+    verify_parser = subparsers.add_parser(
+        "verify",
+        help="Run the connection-validity suite on a labeled-pair benchmark; "
+        "exit code 1 when the suite fails",
+    )
+    verify_parser.add_argument(
+        "--pairs",
+        default="articles/evals/connection-validity.pairs.jsonl",
+        help="JSONL benchmark of labeled article pairs (one per line)",
+    )
+
     args = parser.parse_args(argv)
     settings = load_settings(args.config)
 
@@ -79,6 +93,8 @@ def main(argv: list[str] | None = None) -> int:
             return _search(settings, args.query, limit=args.limit)
         if args.command == "eval":
             return _eval(settings, args.pairs)
+        if args.command == "verify":
+            return _verify(settings, args.pairs)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -169,6 +185,34 @@ def _eval(settings, pairs_path: str) -> int:
         conn.close()
     print(metrics_to_json(metrics))
     return 0
+
+
+def _verify(settings, pairs_path: str) -> int:
+    from pathlib import Path
+
+    from .eval.connection_input import build_connection_input, load_pairs_jsonl
+    from .eval.verifier import format_report, verify
+
+    pairs_file = Path(pairs_path)
+    if not pairs_file.exists():
+        raise RuntimeError(f"Pairs file not found: '{pairs_file}'")
+    _require_database(settings)
+    conn = database.connect(settings.paths.database_path)
+    try:
+        pairs = load_pairs_jsonl(pairs_file)
+        connection = build_connection_input(conn, pairs, settings.paths.concepts_config)
+        report = verify(connection_validity=connection)
+    except ValueError as exc:
+        raise RuntimeError(f"invalid pairs file '{pairs_file}': {exc}") from exc
+    finally:
+        conn.close()
+    print(
+        f"Verifying {len(pairs)} pair(s) from '{pairs_file}' against "
+        f"'{settings.paths.database_path}'."
+    )
+    print(format_report(report))
+    result = report.connection_validity
+    return 0 if result is not None and result.passed else 1
 
 
 def _export(settings) -> int:
