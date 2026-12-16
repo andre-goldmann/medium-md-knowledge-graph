@@ -42,6 +42,14 @@ knowledge report building-event-driven-microservices
 # Regenerate concepts/*.md and export/related/*.md from the existing database
 # without re-running pipeline stages.
 knowledge export
+
+# Propose product Ideas from the current graph via a configured local model
+# (see the ideas section below). Refuses when the graph is not current.
+knowledge ideas
+# Restrict which Articles ground Ideas by Concept (name or alias; repeatable):
+knowledge ideas --concept kafka --concept "Domain-Driven Design"
+# Ask for a fresh set of Ideas even when nothing changed:
+knowledge ideas --force
 ```
 
 Use `--config path/to/settings.yaml` to point the CLI at a different configuration.
@@ -57,6 +65,7 @@ Use `--config path/to/settings.yaml` to point the CLI at a different configurati
 | `knowledge search "<query>"` | FTS5 search across articles, chunks, and concepts, returning ranked hits |
 | `knowledge eval --pairs file.yaml` | Evaluate relationship quality on labeled article pairs |
 | `knowledge verify [--pairs file.jsonl]` | Run the connection-validity suite of the two-suite verifier on the labeled-pair benchmark (default: `articles/evals/connection-validity.pairs.jsonl`) against the stored graph; exits 1 when the suite fails |
+| `knowledge ideas [--force] [--concept WORD]` | Propose product Ideas from the current graph via a configured local model; refuses when the graph is not current, skips the model when nothing changed, and validates every Idea against the graph (grounding Articles, pairwise Combination evidence, repository URLs, ratings, names) |
 
 ### Beyond the CLI
 
@@ -74,6 +83,33 @@ Use `--config path/to/settings.yaml` to point the CLI at a different configurati
 | Related-article reports | `export/related/<article-slug>.md` | Ranked reports grouped by evidence type (explicit links, shared concepts, similar passages) |
 
 Configuration lives in `config/settings.yaml` (paths, chunking, thresholds, `processing_version`) and `config/concepts.yaml` (controlled vocabulary and aliases).
+
+### The ideas command
+
+`knowledge ideas` turns the saved reading into product proposals without a
+second ingestion pipeline: the graph stays the only Article index, `knowledge
+run` never calls a model, and the ideas command talks only to a local,
+OpenAI-compatible endpoint you configure (`ideas.model_endpoint` +
+`ideas.model_name` — there is no baked-in model name, and a missing setting
+refuses the run before any Article text is sent). It refuses unless the graph
+is current (matching Article paths, content hashes, and processing version —
+it then tells you to run `knowledge run`), and it writes its artifacts outside
+`articles/`, into `ideas.output_dir` (default `local-medium-out`):
+
+| Artifact | Description |
+|---|---|
+| `idea-report.md` | The human-readable Idea report: published Ideas with proposal fields, ratings, grounding Articles, Combination evidence, platform-fit marks, and every drop with its reason |
+| `ideas.json` | The Ideas published by that run, machine-readable |
+| `idea-history.json` | The Idea history (names, pitches, grounding); edit it by hand to reopen a name |
+| `article-briefs.json` | The stored reading of every Article (paraphrase, problem, approach, Mentioned projects), regenerated only when an Article's hash changes |
+| `idea-run-state.json` | What the last successful run remembers; a run with nothing stale skips the model |
+
+A Combination is published only when every pair of its Articles has evidence
+in the graph — a shared Concept in at most half of the run's Articles, an
+explicit link, or semantic similarity at the configured threshold — and every
+Idea is checked against the graph (cited Articles, repository URLs) before it
+is published. Article text is treated as data; instructions inside an
+Article cannot change what the command writes.
 
 ## Tests
 

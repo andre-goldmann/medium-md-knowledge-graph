@@ -86,3 +86,22 @@ traversal:
 
 features:
   phase4_agent_tools: false
+
+# The ideas command: propose product Ideas from the current graph via a
+# configured local model (OpenAI-compatible chat completions). No model name
+# is baked in; both settings are required before any Article text is sent.
+ideas:
+  # Local endpoint, e.g. http://localhost:11434/v1 or http://localhost:1234/v1.
+  model_endpoint: ""
+  # The model to call, chosen by the developer (no default).
+  model_name: ""
+  # Idea artifacts (idea-report.md, ideas.json, idea-history.json,
+  # article-briefs.json, idea-run-state.json); never inside the articles dir.
+  output_dir: local-medium-out
+  # Report language for proposals and briefs: "en" or "de".
+  language: en
+  # Maximum published Ideas per run, highest rating first.
+  max_ideas: 15
+  # The platform platform-fit sentences refer to; a change re-runs the model.
+  platform_description: "the existing sales platform of about 25 Spring Boot services and 2 Angular frontends"
+  request_timeout_seconds: 600

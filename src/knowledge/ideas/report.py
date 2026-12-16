@@ -93,8 +93,9 @@ def render_report(data: ReportData) -> str:
     if not data.published:
         lines.append("_No Ideas were published from this run._")
         lines.append("")
+    titles = dict(data.articles)
     for index, idea in enumerate(data.published, start=1):
-        lines.extend(_render_idea(index, idea))
+        lines.extend(_render_idea(index, idea, titles))
         lines.append("")
 
     if data.dropped:
@@ -119,7 +120,7 @@ _KIND_LABELS = {
 }
 
 
-def _render_idea(index: int, idea: Idea) -> list[str]:
+def _render_idea(index: int, idea: Idea, titles: dict[str, str]) -> list[str]:
     kind = "Combination" if idea.is_combination else "Single-article Idea"
     lines = [f"### {index}. {idea.name} ({kind})", ""]
     if idea.pitch:
@@ -130,7 +131,7 @@ def _render_idea(index: int, idea: Idea) -> list[str]:
     lines.append("")
     lines.append("Articles:")
     for path in idea.articles:
-        lines.append(f"- `{path}`")
+        lines.append(f"- {titles.get(path, path) or path} (`{path}`)")
     if idea.building_blocks:
         lines.append("")
         lines.append("Building blocks (Mentioned projects):")
