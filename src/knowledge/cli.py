@@ -231,7 +231,12 @@ def _verify(settings, pairs_path: str) -> int:
     conn = database.connect(settings.paths.database_path)
     try:
         pairs = load_pairs_jsonl(pairs_file)
-        connection = build_connection_input(conn, pairs, settings.paths.concepts_config)
+        connection = build_connection_input(
+            conn,
+            pairs,
+            settings.paths.concepts_config,
+            settings.paths.corpus_vocabulary_config,
+        )
         report = verify(connection_validity=connection)
     except ValueError as exc:
         raise RuntimeError(f"invalid pairs file '{pairs_file}': {exc}") from exc

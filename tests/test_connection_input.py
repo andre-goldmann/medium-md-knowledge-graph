@@ -173,6 +173,27 @@ def test_build_connection_input_buckets_stored_links(graph_db):
     assert connection.alias_table["kafka"] == "Apache Kafka"
 
 
+def test_build_connection_input_includes_corpus_vocabulary_aliases(tmp_path, graph_db):
+    """Verifier aliases come from the same merged vocabulary as ingestion."""
+    conn, _ = graph_db
+    approved = tmp_path / "concepts.yaml"
+    corpus = tmp_path / "corpus-vocabulary.yaml"
+    approved.write_text(
+        "concepts:\n  - {name: Docker, category: technology, aliases: [docker]}\n",
+        encoding="utf-8",
+    )
+    corpus.write_text(
+        "concepts:\n  - {name: Lanchester Square Law, category: concept, aliases: [Lanchester]}\n",
+        encoding="utf-8",
+    )
+
+    connection = build_connection_input(conn, (), approved, corpus)
+
+    assert connection.alias_table["lanchester"] == "Lanchester Square Law"
+    approved_only = build_connection_input(conn, (), approved)
+    assert "lanchester" not in approved_only.alias_table
+
+
 def test_build_connection_input_rejects_unknown_relationship_type(graph_db):
     conn, _ = graph_db
     conn.execute(

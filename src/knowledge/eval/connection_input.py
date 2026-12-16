@@ -23,7 +23,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from ..extraction.normalization import build_alias_index, load_vocabulary
+from ..extraction.normalization import build_alias_index, load_merged_vocabulary
 from ..graph import relationships as relationship_types
 from ..storage.articles_db import list_articles
 from ..storage.relationships_db import list_relationships
@@ -86,13 +86,14 @@ def build_connection_input(
     conn: sqlite3.Connection,
     pairs: tuple[LabeledPair, ...],
     concepts_config: str | Path,
+    corpus_vocabulary_config: str | Path | None = None,
 ) -> ConnectionValidityInput:
     """Assemble the verifier input from the benchmark pairs and the graph.
 
     ``RELATED_TO`` rows become the same-theme links, ``SHARES_CONCEPT`` rows
     the shared-concept links (their concepts read from the evidence payload),
     ``SEMANTICALLY_SIMILAR`` and ``LINKS_TO`` rows the report-only edges.
-    The alias table comes from the controlled vocabulary.
+    The alias table comes from the same merged vocabulary as ingestion.
     """
     path_by_id = {article.id: article.path for article in list_articles(conn)}
 
@@ -125,7 +126,9 @@ def build_connection_input(
             )
         )
 
-    alias_table = build_alias_index(load_vocabulary(concepts_config))
+    alias_table = build_alias_index(
+        load_merged_vocabulary(concepts_config, corpus_vocabulary_config)
+    )
     return ConnectionValidityInput(
         articles=frozenset(path_by_id.values()),
         alias_table=alias_table,
