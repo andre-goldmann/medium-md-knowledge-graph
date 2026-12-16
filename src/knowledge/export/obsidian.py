@@ -14,10 +14,24 @@ from .validation import ensure_export_paths_safe
 __all__ = [
     "export_related_dir",
     "find_article",
+    "prune_stale_markdown",
     "write_concept_pages",
     "write_export",
     "write_related_reports",
 ]
+
+
+def prune_stale_markdown(directory: Path, keep_stems: set[str]) -> int:
+    """Remove .md files no longer produced by the current export (stale notes
+    from removed articles/concepts must not linger in a regenerated vault)."""
+    removed = 0
+    if not directory.exists():
+        return 0
+    for page in directory.glob("*.md"):
+        if page.stem not in keep_stems:
+            page.unlink()
+            removed += 1
+    return removed
 
 
 def export_related_dir(settings: Settings) -> Path:
@@ -62,6 +76,7 @@ def write_concept_pages(
         ensure_export_paths_safe(Path(articles_dir), concepts_dir)
     concepts_dir.mkdir(parents=True, exist_ok=True)
     bundle = _loaded_bundle(conn, bundle)
+    prune_stale_markdown(concepts_dir, set(bundle.concept_files.values()))
     written: list[Path] = []
     for concept_id in bundle.concept_files:
         data = load_concept_page_data(conn, concept_id)
@@ -87,6 +102,7 @@ def write_related_reports(
         ensure_export_paths_safe(Path(articles_dir), export_dir)
     export_dir.mkdir(parents=True, exist_ok=True)
     bundle = _loaded_bundle(conn, bundle)
+    prune_stale_markdown(export_dir, set(bundle.report_filenames.values()))
     written: list[Path] = []
     for article in bundle.articles_by_id.values():
         edges = load_related_edges(conn, article.id)

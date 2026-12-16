@@ -134,6 +134,11 @@ def _run(settings, *, force: bool) -> int:
         f"article relationships: {stats.relationships}."
     )
     print(f"Exported {stats.concept_pages} concept page(s) and {stats.reports} report(s).")
+    if stats.vault_files:
+        print(
+            f"Vault: {stats.vault_articles} article note(s), {stats.vault_concepts} concept "
+            f"page(s) in {settings.paths.vault_dir}."
+        )
     return 0
 
 
@@ -176,10 +181,13 @@ def _eval(settings, pairs_path: str) -> int:
 
     from .eval.harness import evaluate_pairs, load_labeled_pairs, metrics_to_json
 
+    pairs_file = Path(pairs_path)
+    if not pairs_file.exists():
+        raise RuntimeError(f"Pairs file not found: '{pairs_file}'")
     _require_database(settings)
     conn = database.connect(settings.paths.database_path)
     try:
-        pairs = load_labeled_pairs(Path(pairs_path))
+        pairs = load_labeled_pairs(pairs_file)
         metrics = evaluate_pairs(conn, pairs)
     finally:
         conn.close()
@@ -219,10 +227,17 @@ def _export(settings) -> int:
     _require_database(settings)
     conn = database.connect(settings.paths.database_path)
     try:
+        from .export.vault import write_vault
+
         concept_pages, reports = write_export(conn, settings)
+        vault_stats = write_vault(conn, settings)
     finally:
         conn.close()
     print(
         f"Wrote {len(concept_pages)} concept page(s) and {len(reports)} related-article report(s)."
+    )
+    print(
+        f"Vault ({settings.paths.vault_dir}): {vault_stats.article_notes} article note(s), "
+        f"{vault_stats.concept_pages} concept page(s), {vault_stats.files_written} file(s) total."
     )
     return 0

@@ -85,8 +85,8 @@ def test_report_command_prints_ranked_report(
     assert cli.main(["--config", str(config_file), "report", ARTICLE_A_STEM]) == 0
     out = capsys.readouterr().out
     assert "# Related articles: Building Event-Driven Microservices" in out
-    assert "[[streaming-data-with-apache-kafka|Streaming Data with Apache Kafka]]" in out
-    assert "## Explicit links" in out
+    assert "[[articles/streaming-data-with-apache-kafka|Streaming Data with Apache Kafka]]" in out
+    assert "## Related articles (RELATED_TO)" in out
 
 
 def test_report_without_database_exits_nonzero(settings, config_file, capsys):

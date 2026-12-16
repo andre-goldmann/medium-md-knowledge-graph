@@ -95,14 +95,84 @@ def add_article_mention(
 def replace_article_mentions(
     conn: sqlite3.Connection,
     article_id: int,
-    mentions: Iterable[tuple[int, ExtractionMethod]],
+    vocab_mentions: Sequence[tuple[int, int, bool, bool, Sequence[str]]],
+    tag_concept_ids: Sequence[int],
     processing_version: str,
 ) -> None:
-    """Reset and store the article-level mentions (e.g. frontmatter tags)."""
+    """Reset and store the article-level mentions.
+
+    ``vocab_mentions`` entries are (concept_id, frequency, in_heading, salient,
+    quotes) from deterministic vocabulary matching (method
+    ``vocabulary_match_longest_first``); ``tag_concept_ids`` are frontmatter
+    tag hits (method ``frontmatter_tag``) without detail columns.
+    """
     conn.execute("DELETE FROM article_concepts WHERE article_id = ?", (article_id,))
-    for concept_id, method in mentions:
-        add_article_mention(conn, article_id, concept_id, method, processing_version)
+    for concept_id, frequency, in_heading, salient, quotes in vocab_mentions:
+        conn.execute(
+            """
+            INSERT INTO article_concepts
+                (article_id, concept_id, method, processing_version,
+                 frequency, in_heading, salient, quotes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(article_id, concept_id, method) DO UPDATE SET
+                frequency = excluded.frequency,
+                in_heading = excluded.in_heading,
+                salient = excluded.salient,
+                quotes = excluded.quotes,
+                processing_version = excluded.processing_version
+            """,
+            (
+                article_id,
+                concept_id,
+                ExtractionMethod.VOCAB_MATCH,
+                processing_version,
+                frequency,
+                int(in_heading),
+                int(salient),
+                json.dumps(list(quotes)),
+            ),
+        )
+    for concept_id in tag_concept_ids:
+        add_article_mention(conn, article_id, concept_id, ExtractionMethod.FRONTMATTER_TAG, processing_version)
     conn.commit()
+
+
+def approved_concept_details_by_article(conn: sqlite3.Connection) -> dict[int, dict[str, Any]]:
+    """Approved concept mention statistics per article.
+
+    Returns article_id -> concept name -> dict(frequency, in_heading, salient,
+    quotes). Vocabulary-match rows carry full statistics; frontmatter tag rows
+    contribute presence (frequency 1, not salient) when no vocab row exists.
+    """
+    rows = conn.execute(
+        """
+        SELECT ac.article_id AS article_id, c.name AS name, ac.method AS method,
+               ac.frequency AS frequency, ac.in_heading AS in_heading,
+               ac.salient AS salient, ac.quotes AS quotes
+        FROM article_concepts ac
+        JOIN concepts c ON c.id = ac.concept_id
+        WHERE c.status = 'approved'
+        """
+    ).fetchall()
+    result: dict[int, dict[str, Any]] = {}
+    vocab_won: dict[int, set[str]] = {}
+    for row in rows:
+        article_id = int(row["article_id"])
+        article_stats = result.setdefault(article_id, {})
+        won = vocab_won.setdefault(article_id, set())
+        name = row["name"]
+        is_vocab = row["method"] == ExtractionMethod.VOCAB_MATCH
+        if name in won and not is_vocab:
+            continue
+        if is_vocab:
+            won.add(name)
+        article_stats[name] = {
+            "frequency": int(row["frequency"] or 1),
+            "in_heading": bool(row["in_heading"]),
+            "salient": bool(row["salient"]),
+            "quotes": json.loads(row["quotes"] or "[]"),
+        }
+    return result
 
 
 def approved_concepts_by_article(conn: sqlite3.Connection) -> dict[int, set[str]]:

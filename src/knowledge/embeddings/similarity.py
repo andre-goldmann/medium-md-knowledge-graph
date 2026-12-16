@@ -2,8 +2,10 @@
 
 Chunk similarity is the dot product of normalized embedding vectors. For each
 article pair the top-k cross-article chunk matches above the chunk threshold
-are retained; the article similarity score is the mean of those retained
-matches, and the matched section headings are kept as evidence.
+are retained as evidence; the article similarity score is the mean of the
+top-k cross-article chunk matches without a threshold, so pairs just below the
+evidence cutoff still carry their true semantic score for rules and
+recalibration (``chunk_similarity`` evidence stays thresholded).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ class ArticlePairMatches:
     article_a_id: int
     article_b_id: int
     article_score: float
+    raw_score: float
     matches: list[ChunkMatch]
 
 
@@ -51,6 +54,7 @@ def compute_article_pair_matches(
     vectors = np.asarray(matrix, dtype=np.float32)
 
     pair_heaps: dict[tuple[int, int], list[tuple]] = {}
+    raw_heaps: dict[tuple[int, int], list[tuple]] = {}
     for i, a in enumerate(chunk_meta[:-1]):
         scores = vectors[i + 1 :] @ vectors[i]
         for offset in np.nonzero(scores >= threshold)[0]:
@@ -76,19 +80,33 @@ def compute_article_pair_matches(
                 heapq.heappush(heap, entry)
             elif entry[0] > heap[0][0]:
                 heapq.heapreplace(heap, entry)
+        # Unthresholded top-k per pair for the article semantic score.
+        for offset in np.nonzero(scores >= 0.0)[0]:
+            b = chunk_meta[i + 1 + int(offset)]
+            if a.article_id == b.article_id:
+                continue
+            key = tuple(sorted((a.article_id, b.article_id)))
+            entry = (float(scores[offset]), min(a.chunk_id, b.chunk_id), max(a.chunk_id, b.chunk_id))
+            heap = raw_heaps.setdefault(key, [])
+            if len(heap) < top_k:
+                heapq.heappush(heap, entry)
+            elif entry[0] > heap[0][0]:
+                heapq.heapreplace(heap, entry)
 
     results: list[ArticlePairMatches] = []
-    for (article_a, article_b), heap in pair_heaps.items():
+    for key in sorted(set(pair_heaps) | set(raw_heaps)):
+        heap = pair_heaps.get(key, [])
         matches = [item[3] for item in sorted(heap, key=lambda item: (-item[0], item[1], item[2]))]
-        retained = matches
-        score = sum(match.score for match in retained) / len(retained)
+        raw_heap = raw_heaps[key]
+        raw_score = sum(item[0] for item in raw_heap) / len(raw_heap)
+        score = sum(match.score for match in matches) / len(matches) if matches else 0.0
         results.append(
             ArticlePairMatches(
-                article_a_id=article_a,
-                article_b_id=article_b,
+                article_a_id=key[0],
+                article_b_id=key[1],
                 article_score=score,
-                matches=retained,
+                raw_score=raw_score,
+                matches=matches,
             )
         )
-    results.sort(key=lambda pair: (pair.article_a_id, pair.article_b_id))
     return results

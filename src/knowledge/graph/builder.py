@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Callable
 
 from ..export.obsidian import export_related_dir
-from ..extraction.normalization import build_alias_index, load_vocabulary
+from ..extraction.normalization import build_alias_index, load_merged_vocabulary
+from ..extraction.vocab_match import build_matchers
 from ..ingestion.chunker import Chunker
 from ..ingestion.markdown_parser import parse_article
 from ..settings import Settings
@@ -17,15 +18,22 @@ from .run_stats import RunStats
 from . import stages
 
 
-def scan_article_files(articles_dir: Path) -> list[Path]:
-    """Recursively find Markdown articles, ignoring hidden files."""
+def scan_article_files(articles_dir: Path, exclude_dirs: tuple[str, ...] = ("evals",)) -> list[Path]:
+    """Recursively find Markdown articles, ignoring hidden and excluded dirs.
+
+    Excluded folders (default: ``evals``) hold benchmark fixtures and labeled
+    data — they are evaluation inputs, never articles to ingest.
+    """
     if not articles_dir.exists():
         return []
     return sorted(
         path
         for path in articles_dir.rglob("*.md")
         if path.is_file()
-        and not any(part.startswith(".") for part in path.relative_to(articles_dir).parts)
+        and not any(
+            part.startswith(".") or part in set(exclude_dirs)
+            for part in path.relative_to(articles_dir).parts
+        )
     )
 
 
@@ -54,10 +62,11 @@ def run_pipeline(
 
     stages.validate_articles_dir(paths.articles_dir)
 
-    vocabulary = load_vocabulary(paths.concepts_config)
+    vocabulary = load_merged_vocabulary(paths.concepts_config, paths.corpus_vocabulary_config)
     alias_index = build_alias_index(vocabulary)
+    matchers = build_matchers(vocabulary)
 
-    article_files = scan_article_files(paths.articles_dir)
+    article_files = scan_article_files(paths.articles_dir, paths.exclude_dirs)
     hashes = {
         str(path.relative_to(paths.articles_dir).as_posix()): sha256_file(path)
         for path in article_files
@@ -82,15 +91,19 @@ def run_pipeline(
         for rel_path in to_process:
             text = (paths.articles_dir / rel_path).read_text(encoding="utf-8")
             parsed_by_path[rel_path] = parse_article(rel_path, text)
+            frontmatter = parsed_by_path[rel_path].frontmatter
             article_id = database.upsert_article(
                 conn,
                 rel_path,
                 hashes[rel_path],
                 title=parsed_by_path[rel_path].title,
-                author=parsed_by_path[rel_path].frontmatter.author,
-                source_url=parsed_by_path[rel_path].frontmatter.source_url,
-                published_at=parsed_by_path[rel_path].frontmatter.published_at,
-                tags=parsed_by_path[rel_path].frontmatter.tags,
+                author=frontmatter.author,
+                source_url=frontmatter.source_url,
+                published_at=frontmatter.published_at,
+                tags=frontmatter.tags,
+                reading_time=frontmatter.reading_time,
+                post_id=frontmatter.post_id,
+                email_digest_subject=frontmatter.email_digest_subject,
             )
             articles_by_path[rel_path] = article_id
         all_paths = sorted(articles_by_path)
@@ -109,11 +122,13 @@ def run_pipeline(
                 settings=settings,
                 rel_path=rel_path,
                 parsed=parsed_by_path[rel_path],
+                raw_text=(paths.articles_dir / rel_path).read_text(encoding="utf-8"),
                 article_id=articles_by_path[rel_path],
                 articles_by_path=articles_by_path,
                 all_paths=all_paths,
                 hashes=hashes,
                 chunker=chunker,
+                matchers=matchers,
                 nlp_pipeline=nlp_pipeline,
                 alias_index=alias_index,
                 vocabulary=vocabulary,

@@ -17,6 +17,7 @@ from .chunks_db import (
 from .concepts_db import (
     add_article_mention,
     add_chunk_mention,
+    approved_concept_details_by_article,
     approved_concepts_by_article,
     clear_concept_mentions_for_article,
     ensure_vocabulary,
@@ -42,10 +43,12 @@ from .processing_state_db import append_processing_stages, load_processing_state
 from .relationships_db import (
     concept_article_degrees,
     list_relationships,
+    load_pair_diagnostics,
     related_articles,
     relationships_between,
     replace_article_relationships,
     replace_chunk_similarities,
+    replace_pair_diagnostics,
 )
 from .schema_core import (
     SCHEMA_VERSION,
@@ -81,6 +84,7 @@ __all__ = [
     "add_chunk_mention",
     "replace_article_mentions",
     "approved_concepts_by_article",
+    "approved_concept_details_by_article",
     "clear_concept_mentions_for_article",
     "replace_article_links",
     "resolved_internal_links",
@@ -88,6 +92,8 @@ __all__ = [
     "unresolved_internal_links",
     "resolve_article_links",
     "replace_chunk_similarities",
+    "replace_pair_diagnostics",
+    "load_pair_diagnostics",
     "replace_article_relationships",
     "list_relationships",
     "relationships_between",

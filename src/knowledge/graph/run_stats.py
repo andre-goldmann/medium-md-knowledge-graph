@@ -16,3 +16,6 @@ class RunStats:
     relationships: int = 0
     concept_pages: int = 0
     reports: int = 0
+    vault_files: int = 0
+    vault_articles: int = 0
+    vault_concepts: int = 0

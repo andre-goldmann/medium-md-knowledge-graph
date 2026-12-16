@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -10,10 +11,11 @@ from ..embeddings.encoder import embedding_input, embed_chunks, save_matrix
 from ..embeddings.similarity import ChunkMeta, compute_article_pair_matches
 from ..extraction import concepts as concept_extraction
 from ..extraction.entities import extract_concept_mentions
-from ..extraction.normalization import normalize_label, strip_markdown
-from ..graph.relationships import LinkEvidence, build_relationships
+from ..extraction.normalization import ConceptSpec, normalize_label, strip_markdown
+from ..extraction.vocab_match import ConceptMention, find_mentions
+from ..graph.relationships import ConceptMentionStats, LinkEvidence, build_relationships
 from ..ingestion.chunker import Chunker
-from ..ingestion.markdown_parser import resolve_internal_target, resolve_links
+from ..ingestion.markdown_parser import ProseBlock, resolve_internal_target, resolve_links
 from ..settings import Settings
 from ..storage import database
 from ..storage.records import (
@@ -76,17 +78,117 @@ def stage_plan_incremental(
     return IngestionPlan(hashes=hashes, to_process=to_process, skipped=skipped, removed=removed)
 
 
+# ---------------------------------------------------------------------------
+# Quote extraction (ported from the corrected-vault generator)
+
+
+_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z*\[\(\"“])")
+_QUOTE_MARKUP_RE = re.compile(r"[*_]")
+_MAX_QUOTE_LEN = 240
+
+
+def _raw_sentences(raw_line: str) -> list[str]:
+    stripped = raw_line.strip()
+    stripped = re.sub(r"^(#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+)", "", stripped)
+    return [part for part in _SENT_SPLIT.split(stripped) if part.strip()]
+
+
+def pick_quote(raw_line: str, needle: re.Pattern[str] | None = None) -> str | None:
+    """Pick a verbatim sentence from the raw line containing the mention."""
+    best: str | None = None
+    for sentence in _raw_sentences(raw_line):
+        plain = _QUOTE_MARKUP_RE.sub("", sentence)
+        if needle is not None and not needle.search(plain) and not needle.search(sentence):
+            continue
+        quote = sentence.strip()
+        if len(quote) > _MAX_QUOTE_LEN:
+            match = needle.search(quote) if needle is not None else None
+            center = match.start() if match else 0
+            start = max(0, center - _MAX_QUOTE_LEN // 2)
+            quote = quote[start : start + _MAX_QUOTE_LEN]
+            quote = quote[quote.find(" ") + 1 :] if start > 0 else quote
+            quote = quote[: quote.rfind(" ")] if len(quote) >= _MAX_QUOTE_LEN - 1 else quote
+        if "](" in quote or len(quote) < 12:
+            best = best or quote
+            continue
+        return quote.strip()
+    return best.strip() if best else None
+
+
+def _article_mention_blocks(parsed) -> list[ProseBlock]:
+    """Title (as heading) plus all prose blocks, in document order."""
+    title_block = ProseBlock(
+        heading_path="",
+        line_no=0,
+        text=parsed.title,
+        raw_line=f"# {parsed.title}",
+        kind="heading",
+    )
+    return [title_block, *parsed.prose_blocks]
+
+
+def collect_article_vocabulary_mentions(
+    parsed,
+    matchers,
+    *,
+    salient_min_count: int,
+    raw_text: str,
+) -> dict[str, dict]:
+    """Aggregate vocabulary mentions over the title and all prose blocks.
+
+    Returns concept name -> {frequency, in_heading, salient, forms, quotes}.
+    Salient: frequency >= salient_min_count or any heading hit (title counts
+    as a heading). Quotes are verbatim sentences from raw source lines,
+    verified to appear in the original article text.
+    """
+    mentions: dict[str, dict] = {}
+    for block in _article_mention_blocks(parsed):
+        for hit in find_mentions(block.text, matchers):
+            stats = mentions.setdefault(
+                hit.concept,
+                {"frequency": 0, "in_heading": False, "forms": set(), "quote_lines": []},
+            )
+            stats["frequency"] += 1
+            stats["forms"].add(hit.surface)
+            if block.kind == "heading":
+                stats["in_heading"] = True
+            stats["quote_lines"].append(block.raw_line)
+    result: dict[str, dict] = {}
+    for name, stats in mentions.items():
+        salient = stats["frequency"] >= salient_min_count or stats["in_heading"]
+        needle = re.compile(
+            "|".join(re.escape(form) for form in sorted(stats["forms"], key=len, reverse=True)),
+            re.IGNORECASE,
+        )
+        quotes: list[str] = []
+        for raw_line in stats["quote_lines"]:
+            quote = pick_quote(raw_line, needle)
+            if quote and quote not in quotes and quote in raw_text:
+                quotes.append(quote)
+            if len(quotes) >= 2:
+                break
+        result[name] = {
+            "frequency": stats["frequency"],
+            "in_heading": stats["in_heading"],
+            "salient": salient,
+            "quotes": quotes,
+        }
+    return result
+
+
 def stage_process_article(
     conn,
     *,
     settings: Settings,
     rel_path: str,
     parsed,
+    raw_text: str,
     article_id: int,
     articles_by_path: dict[str, int],
     all_paths: list[str],
     hashes: dict[str, str],
     chunker: Chunker | None,
+    matchers,
     nlp_pipeline,
     alias_index,
     vocabulary,
@@ -95,7 +197,7 @@ def stage_process_article(
     stats: RunStats,
 ) -> None:
     resolved = resolve_links(parsed, all_paths)
-    chunks = chunker.chunk_article(parsed.sections) if chunker else []
+    chunks = chunker.chunk_prose_blocks(parsed.prose_blocks) if chunker else []
     stored_chunks = database.replace_chunks(
         conn,
         article_id,
@@ -111,11 +213,37 @@ def stage_process_article(
     )
     stats.chunks_stored += len(stored_chunks)
     database.clear_concept_mentions_for_article(conn, article_id)
+
+    # --- Article-level vocabulary matching (provenance + salience + quotes) ---
+    concepts_settings = settings.relationships.concepts
+    article_mentions = collect_article_vocabulary_mentions(
+        parsed,
+        matchers,
+        salient_min_count=concepts_settings.salient_min_count,
+        raw_text=raw_text,
+    )
+    vocab_mention_rows = []
+    for name, detail in sorted(article_mentions.items()):
+        concept_id = database.upsert_concept(
+            conn, name, _category_of(name, vocabulary), ConceptStatus.APPROVED
+        )
+        vocab_mention_rows.append(
+            (
+                concept_id,
+                detail["frequency"],
+                detail["in_heading"],
+                detail["salient"],
+                detail["quotes"],
+            )
+        )
+
+    # --- Chunk-level mentions: vocabulary matches + candidate discovery ---
     chunk_texts = [strip_markdown(chunk.text) for chunk in stored_chunks]
-    for chunk, mentions in zip(
-        stored_chunks, extract_concept_mentions(chunk_texts, nlp_pipeline, alias_index)
-    ):
-        for name, frequency in mentions.ruler.items():
+    for chunk in stored_chunks:
+        chunk_hit_counts: dict[str, int] = {}
+        for hit in find_mentions(chunk.text, matchers):
+            chunk_hit_counts[hit.concept] = chunk_hit_counts.get(hit.concept, 0) + 1
+        for name, frequency in sorted(chunk_hit_counts.items()):
             concept_id = database.upsert_concept(
                 conn, name, _category_of(name, vocabulary), ConceptStatus.APPROVED
             )
@@ -124,25 +252,40 @@ def stage_process_article(
                 chunk.id,
                 concept_id,
                 frequency,
-                ExtractionMethod.ENTITY_RULER,
+                ExtractionMethod.VOCAB_MATCH,
                 processing_version,
             )
-        for name, frequency in mentions.ner.items():
-            concept_id = database.upsert_concept(
-                conn,
-                name,
-                concept_extraction.CANDIDATE_CATEGORY,
-                ConceptStatus.CANDIDATE,
-            )
-            database.add_chunk_mention(
-                conn,
-                chunk.id,
-                concept_id,
-                frequency,
-                ExtractionMethod.SPACY_NER,
-                processing_version,
-            )
-    if chunk_texts:
+    if chunk_texts and nlp_pipeline is not None:
+        for chunk, mentions in zip(
+            stored_chunks, extract_concept_mentions(chunk_texts, nlp_pipeline, alias_index)
+        ):
+            for name, frequency in mentions.ruler.items():
+                concept_id = database.upsert_concept(
+                    conn, name, _category_of(name, vocabulary), ConceptStatus.APPROVED
+                )
+                database.add_chunk_mention(
+                    conn,
+                    chunk.id,
+                    concept_id,
+                    frequency,
+                    ExtractionMethod.ENTITY_RULER,
+                    processing_version,
+                )
+            for name, frequency in mentions.ner.items():
+                concept_id = database.upsert_concept(
+                    conn,
+                    name,
+                    concept_extraction.CANDIDATE_CATEGORY,
+                    ConceptStatus.CANDIDATE,
+                )
+                database.add_chunk_mention(
+                    conn,
+                    chunk.id,
+                    concept_id,
+                    frequency,
+                    ExtractionMethod.SPACY_NER,
+                    processing_version,
+                )
         candidates, candidate_counts = concept_extraction.extract_candidate_mentions(
             chunk_texts,
             nlp_pipeline,
@@ -173,22 +316,23 @@ def stage_process_article(
                     ExtractionMethod.NOUN_PHRASE,
                     processing_version,
                 )
-    tag_mentions = []
+
+    # --- Frontmatter tag mentions (provenance only) ---
+    tag_concept_ids = []
     for tag in parsed.frontmatter.tags:
         canonical = alias_index.get(normalize_label(tag))
         if canonical:
-            tag_mentions.append(
-                (
-                    database.upsert_concept(
-                        conn,
-                        canonical,
-                        _category_of(canonical, vocabulary),
-                        ConceptStatus.APPROVED,
-                    ),
-                    ExtractionMethod.FRONTMATTER_TAG,
+            tag_concept_ids.append(
+                database.upsert_concept(
+                    conn,
+                    canonical,
+                    _category_of(canonical, vocabulary),
+                    ConceptStatus.APPROVED,
                 )
             )
-    database.replace_article_mentions(conn, article_id, tag_mentions, processing_version)
+    database.replace_article_mentions(
+        conn, article_id, vocab_mention_rows, tag_concept_ids, processing_version
+    )
     database.replace_article_links(
         conn,
         article_id,
@@ -256,6 +400,18 @@ def stage_embed(
     return chunk_rows, matrix
 
 
+def _concept_stats_from_rows(rows: dict) -> dict[str, ConceptMentionStats]:
+    return {
+        name: ConceptMentionStats(
+            frequency=stats["frequency"],
+            in_heading=stats["in_heading"],
+            salient=stats["salient"],
+            quotes=tuple(stats["quotes"]),
+        )
+        for name, stats in rows.items()
+    }
+
+
 def stage_relationships(
     conn,
     settings: Settings,
@@ -296,15 +452,20 @@ def stage_relationships(
         )
         for row in database.resolved_internal_links(conn)
     ]
-    records = build_relationships(
+    concept_details = {
+        article_id: _concept_stats_from_rows(rows)
+        for article_id, rows in database.approved_concept_details_by_article(conn).items()
+    }
+    records, diagnostics = build_relationships(
         pair_matches,
-        database.approved_concepts_by_article(conn),
+        concept_details,
         resolved_links,
-        settings.relationships.related_to,
-        settings.relationships.similar_to,
+        settings.relationships,
         processing_version,
+        return_diagnostics=True,
     )
     database.replace_article_relationships(conn, records)
+    database.replace_pair_diagnostics(conn, diagnostics)
     stats.relationships = len(records)
     database.populate_fts(conn)
 
@@ -318,7 +479,12 @@ def stage_export(
     if not run_export:
         return
     from ..export.obsidian import write_export
+    from ..export.vault import write_vault
 
     concept_pages, reports = write_export(conn, settings)
+    vault_stats = write_vault(conn, settings)
     stats.concept_pages = len(concept_pages)
     stats.reports = len(reports)
+    stats.vault_files = vault_stats.files_written
+    stats.vault_articles = vault_stats.article_notes
+    stats.vault_concepts = vault_stats.concept_pages

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 
 def utc_now() -> str:
@@ -31,6 +31,9 @@ class ArticleRow:
     published_at: str
     tags: list[str]
     content_hash: str
+    reading_time: str = ""
+    post_id: str = ""
+    email_digest_subject: str = ""
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,9 @@ CREATE TABLE IF NOT EXISTS articles (
     published_at TEXT NOT NULL DEFAULT '',
     tags TEXT NOT NULL DEFAULT '[]',
     content_hash TEXT NOT NULL,
+    reading_time TEXT NOT NULL DEFAULT '',
+    post_id TEXT NOT NULL DEFAULT '',
+    email_digest_subject TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -98,6 +104,10 @@ CREATE TABLE IF NOT EXISTS article_concepts (
     concept_id INTEGER NOT NULL REFERENCES concepts(id) ON DELETE CASCADE,
     method TEXT NOT NULL,
     processing_version TEXT NOT NULL,
+    frequency INTEGER NOT NULL DEFAULT 1,
+    in_heading INTEGER NOT NULL DEFAULT 0,
+    salient INTEGER NOT NULL DEFAULT 0,
+    quotes TEXT NOT NULL DEFAULT '[]',
     UNIQUE (article_id, concept_id, method)
 );
 
@@ -138,6 +148,18 @@ CREATE TABLE IF NOT EXISTS article_relationships (
     UNIQUE (source_id, target_id, relationship_type)
 );
 
+CREATE TABLE IF NOT EXISTS pair_diagnostics (
+    source_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    target_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    semantic_score REAL NOT NULL,
+    idf_weighted_jaccard REAL NOT NULL,
+    specific_shared TEXT NOT NULL DEFAULT '[]',
+    generic_shared TEXT NOT NULL DEFAULT '[]',
+    specific_idf_sum REAL NOT NULL,
+    fired_rules TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (source_id, target_id)
+);
+
 CREATE TABLE IF NOT EXISTS processing_state (
     path TEXT PRIMARY KEY,
     content_hash TEXT NOT NULL,
@@ -174,8 +196,38 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+def _migrate_columns(conn: sqlite3.Connection) -> None:
+    """Add columns introduced after SCHEMA_VERSION 1 to existing databases.
+
+    CREATE TABLE IF NOT EXISTS never alters existing tables, so the new
+    articles/article_concepts columns and the pair_diagnostics table are
+    added with ALTER TABLE when missing.
+    """
+    migrations: dict[str, dict[str, str]] = {
+        "articles": {
+            "reading_time": "TEXT NOT NULL DEFAULT ''",
+            "post_id": "TEXT NOT NULL DEFAULT ''",
+            "email_digest_subject": "TEXT NOT NULL DEFAULT ''",
+        },
+        "article_concepts": {
+            "frequency": "INTEGER NOT NULL DEFAULT 1",
+            "in_heading": "INTEGER NOT NULL DEFAULT 0",
+            "salient": "INTEGER NOT NULL DEFAULT 0",
+            "quotes": "TEXT NOT NULL DEFAULT '[]'",
+        },
+    }
+    for table, columns in migrations.items():
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if not existing:
+            continue
+        for column, ddl in columns.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
 def initialize_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_SQL)
+    _migrate_columns(conn)
     conn.commit()
 
 

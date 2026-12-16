@@ -27,11 +27,26 @@ class ConceptPageData:
 
 
 @dataclass(frozen=True)
+class ConceptArticleDetail:
+    """Per-article mention detail for one concept (vault concept pages)."""
+
+    id: int
+    path: str
+    title: str
+    frequency: int
+    in_heading: bool
+    salient: bool
+    quotes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class RelatedEdgeView:
     source_id: int
     target_id: int
+    relationship_type: str
     score: float
     evidence: list[dict]
+    extraction_method: str = ""
 
 
 @dataclass(frozen=True)
@@ -46,7 +61,20 @@ class ExportBundle:
 def load_export_bundle(conn: sqlite3.Connection) -> ExportBundle:
     articles = list_articles(conn)
     names = article_path_export_maps(articles)
-    concept_rows = conn.execute("SELECT * FROM concepts ORDER BY name").fetchall()
+    # Only approved concepts with at least one article mention get a page:
+    # candidate noun phrases are curation proposals, not vault content.
+    concept_rows = conn.execute(
+        """
+        SELECT c.* FROM concepts c
+        WHERE c.status = 'approved'
+          AND c.id IN (
+              SELECT ac.concept_id FROM article_concepts ac
+              UNION
+              SELECT cc.concept_id FROM chunk_concepts cc
+          )
+        ORDER BY c.name
+        """
+    ).fetchall()
     concept_files = concept_filename_map(concept_rows)
     concept_slug_by_name = {row["name"]: concept_files[int(row["id"])] for row in concept_rows}
     return ExportBundle(
@@ -96,13 +124,38 @@ def load_concept_page_data(conn: sqlite3.Connection, concept_id: int) -> Concept
     )
 
 
+def load_concept_article_details(conn: sqlite3.Connection, concept_id: int) -> tuple[ConceptArticleDetail, ...]:
+    """Article mention details (frequency, salience, quotes) for one concept."""
+    rows = conn.execute(
+        """
+        SELECT a.id, a.path, a.title, ac.frequency, ac.in_heading, ac.salient, ac.quotes
+        FROM article_concepts ac
+        JOIN articles a ON a.id = ac.article_id
+        WHERE ac.concept_id = :cid
+        ORDER BY ac.frequency DESC, a.path
+        """,
+        {"cid": concept_id},
+    ).fetchall()
+    return tuple(
+        ConceptArticleDetail(
+            id=int(row["id"]),
+            path=row["path"],
+            title=row["title"] or row["path"],
+            frequency=int(row["frequency"] or 1),
+            in_heading=bool(row["in_heading"]),
+            salient=bool(row["salient"]),
+            quotes=tuple(json.loads(row["quotes"] or "[]")),
+        )
+        for row in rows
+    )
+
+
 def load_related_edges(conn: sqlite3.Connection, article_id: int) -> list[RelatedEdgeView]:
     rows = conn.execute(
         """
-        SELECT source_id, target_id, score, evidence
+        SELECT source_id, target_id, relationship_type, score, evidence, extraction_method
         FROM article_relationships
-        WHERE relationship_type = 'RELATED_TO'
-          AND (source_id = :aid OR target_id = :aid)
+        WHERE (source_id = :aid OR target_id = :aid)
         """,
         {"aid": article_id},
     ).fetchall()
@@ -110,13 +163,16 @@ def load_related_edges(conn: sqlite3.Connection, article_id: int) -> list[Relate
         RelatedEdgeView(
             source_id=int(row["source_id"]),
             target_id=int(row["target_id"]),
+            relationship_type=row["relationship_type"],
             score=float(row["score"]),
             evidence=json.loads(row["evidence"]),
+            extraction_method=row["extraction_method"],
         )
         for row in rows
     ]
     edges.sort(
         key=lambda edge: (
+            edge.relationship_type,
             -edge.score,
             -len(edge.evidence),
             edge.source_id,

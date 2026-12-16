@@ -162,3 +162,64 @@ def related_articles(
         }
         for row in rows
     ]
+
+
+def replace_pair_diagnostics(
+    conn: sqlite3.Connection,
+    diagnostics: Sequence[dict[str, Any]],
+) -> None:
+    """Reset and store per-pair calibration diagnostics (source_id < target_id)."""
+    conn.execute("DELETE FROM pair_diagnostics")
+    for diag in diagnostics:
+        conn.execute(
+            """
+            INSERT INTO pair_diagnostics
+                (source_id, target_id, semantic_score, idf_weighted_jaccard,
+                 specific_shared, generic_shared, specific_idf_sum, fired_rules)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(source_id, target_id) DO UPDATE SET
+                semantic_score = excluded.semantic_score,
+                idf_weighted_jaccard = excluded.idf_weighted_jaccard,
+                specific_shared = excluded.specific_shared,
+                generic_shared = excluded.generic_shared,
+                specific_idf_sum = excluded.specific_idf_sum,
+                fired_rules = excluded.fired_rules
+            """,
+            (
+                diag["source_id"],
+                diag["target_id"],
+                diag["semantic_score"],
+                diag["idf_weighted_jaccard"],
+                json.dumps(diag["specific_shared"]),
+                json.dumps(diag["generic_shared"]),
+                diag["specific_idf_sum"],
+                json.dumps(diag["fired_rules"]),
+            ),
+        )
+
+
+def load_pair_diagnostics(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT pd.*, a.path AS source_path, b.path AS target_path
+        FROM pair_diagnostics pd
+        JOIN articles a ON a.id = pd.source_id
+        JOIN articles b ON b.id = pd.target_id
+        ORDER BY pd.source_id, pd.target_id
+        """
+    ).fetchall()
+    return [
+        {
+            "source_id": int(row["source_id"]),
+            "target_id": int(row["target_id"]),
+            "source_path": row["source_path"],
+            "target_path": row["target_path"],
+            "semantic_score": row["semantic_score"],
+            "idf_weighted_jaccard": row["idf_weighted_jaccard"],
+            "specific_shared": json.loads(row["specific_shared"]),
+            "generic_shared": json.loads(row["generic_shared"]),
+            "specific_idf_sum": row["specific_idf_sum"],
+            "fired_rules": json.loads(row["fired_rules"]),
+        }
+        for row in rows
+    ]

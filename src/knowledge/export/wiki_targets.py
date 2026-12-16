@@ -15,7 +15,12 @@ class ArticleExportNames:
 
 
 def article_path_export_maps(articles: list[ArticleRow]) -> ArticleExportNames:
-    """Wiki-link targets and flat report basenames using one collision policy."""
+    """Wiki-link targets and flat report basenames using one collision policy.
+
+    Wiki targets are path-qualified (``articles/<stem>``) so links resolve in
+    both the repository vault and the exported standalone vault; colliding
+    stems fall back to the full relative path without extension.
+    """
     colliding = colliding_article_stems(article.path for article in articles)
     wiki_targets: dict[int, str] = {}
     report_basenames: dict[int, str] = {}
@@ -28,7 +33,7 @@ def article_path_export_maps(articles: list[ArticleRow]) -> ArticleExportNames:
             base = slugify(disambiguator)
         else:
             base = article_stem(article.path)
-            wiki_targets[article.id] = base
+            wiki_targets[article.id] = f"articles/{base}"
         report_basenames[article.id] = allocate_unique_slug(base, used, case_insensitive=True)
     return ArticleExportNames(wiki_targets=wiki_targets, report_basenames=report_basenames)
 

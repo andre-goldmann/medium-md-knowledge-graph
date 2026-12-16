@@ -1,20 +1,26 @@
 """Stage 7: Obsidian exports and ranked evidence-cited reports."""
 
 import dataclasses
+import re
 
 import pytest
 
 from knowledge.export.loaders import load_export_bundle, load_related_edges
 from knowledge.export.obsidian import (
     find_article,
+    prune_stale_markdown,
     write_concept_pages,
     write_related_reports,
 )
 from knowledge.export.render import render_related_report
 from knowledge.graph.builder import export_related_dir, run_pipeline
 from knowledge.settings import (
+    ConceptAnalysisSettings,
+    MultiConceptRuleSettings,
+    OverlapRuleSettings,
     RelatedToSettings,
     RelationshipsSettings,
+    SharesConceptSettings,
     SimilarToSettings,
 )
 from knowledge.storage import database
@@ -35,37 +41,41 @@ def populated(settings, corpus, nlp, fake_encode, tokenizer):
     return settings
 
 
-def test_concept_pages_cover_all_concepts(populated):
+def test_concept_pages_cover_mentioned_concepts(populated):
+    """v3: pages cover approved concepts with at least one mention."""
     conn = database.connect(populated.paths.database_path)
     try:
-        concept_count = conn.execute("SELECT COUNT(*) FROM concepts").fetchone()[0]
+        mentioned = conn.execute(
+            """
+            SELECT COUNT(DISTINCT concept_id) FROM article_concepts ac
+            JOIN concepts c ON c.id = ac.concept_id WHERE c.status = 'approved'
+            """
+        ).fetchone()[0]
     finally:
         conn.close()
     pages = sorted(populated.paths.concepts_dir.glob("*.md"))
-    assert len(pages) == concept_count
+    assert len(pages) == mentioned
 
     kafka = (populated.paths.concepts_dir / "apache-kafka.md").read_text(encoding="utf-8")
     assert "# Apache Kafka" in kafka
     assert "- Category: technology" in kafka
     assert "- Status: approved" in kafka
     assert "Kafka" in kafka  # alias listed
-    assert "[[streaming-data-with-apache-kafka|Streaming Data with Apache Kafka]]" in kafka
-    assert "[[building-event-driven-microservices|Building Event-Driven Microservices]]" in kafka
+    assert "[[articles/streaming-data-with-apache-kafka|Streaming Data with Apache Kafka]]" in kafka
+    assert "[[articles/building-event-driven-microservices|Building Event-Driven Microservices]]" in kafka
 
 
 def test_related_report_ranks_and_groups_evidence(populated):
     report = (export_related_dir(populated) / f"{ARTICLE_A[:-3]}.md").read_text(encoding="utf-8")
     assert "# Related articles: Building Event-Driven Microservices" in report
-    assert "## Explicit links" in report
-    assert "## Shared concepts" in report
-    assert report.index("## Explicit links") < report.index("## Shared concepts")
-    assert (
-        '1. [[streaming-data-with-apache-kafka|Streaming Data with Apache Kafka]] — score 1.00'
-        in report
-    )
-    assert "[[apache-kafka|Apache Kafka]]" in report
-    assert "shares concept" in report
-    assert '[[angular-frontend-patterns|Angular Frontend Patterns]]' in report
+    assert "## Related articles (RELATED_TO)" in report
+    assert "## Shared concepts (SHARES_CONCEPT)" in report
+    assert "## Explicit links (LINKS_TO)" in report
+    # RELATED_TO leads the report; the strongest partner cites every channel.
+    assert report.index("## Related articles (RELATED_TO)") < report.index("## Shared concepts (SHARES_CONCEPT)")
+    assert "[[articles/streaming-data-with-apache-kafka|Streaming Data with Apache Kafka]]" in report
+    assert "shares concept [[concepts/apache-kafka|Apache Kafka]]" in report
+    assert "[[articles/angular-frontend-patterns|Angular Frontend Patterns]]" in report
 
 
 def test_report_cites_similar_passages(settings, corpus, nlp, fake_encode, tokenizer):
@@ -74,8 +84,16 @@ def test_report_cites_similar_passages(settings, corpus, nlp, fake_encode, token
         settings,
         relationships=RelationshipsSettings(
             top_k_chunk_matches=3,
-            related_to=RelatedToSettings(minimum_semantic_similarity=0.6, minimum_shared_concepts=1),
-            similar_to=SimilarToSettings(minimum_chunk_similarity=0.5, minimum_article_similarity=0.85),
+            concepts=ConceptAnalysisSettings(salient_min_count=2, generic_df_ratio=0.5),
+            shares_concept=SharesConceptSettings(minimum_idf_sum=0.5, minimum_specific_concepts=2),
+            related_to=RelatedToSettings(
+                minimum_semantic_similarity=0.6,
+                overlap_rule=OverlapRuleSettings(minimum_semantic_similarity=0.5, minimum_idf_sum=0.5),
+                multi_concept_rule=MultiConceptRuleSettings(
+                    minimum_semantic_similarity=0.45, minimum_shared_concepts=2, minimum_idf_sum=0.5
+                ),
+            ),
+            similar_to=SimilarToSettings(minimum_chunk_similarity=0.5, minimum_article_similarity=0.45),
         ),
     )
     run_pipeline(eager, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
@@ -85,9 +103,9 @@ def test_report_cites_similar_passages(settings, corpus, nlp, fake_encode, token
         report = _report_text(conn, article, 10)
     finally:
         conn.close()
-    assert "## Similar passages" in report
+    assert "## Semantically similar (SEMANTICALLY_SIMILAR)" in report
     assert "Kafka integration" in report
-    assert "(similarity 0.8" in report
+    assert "(similarity " in report
 
 
 def test_related_top_n_limits_entries(populated):
@@ -98,9 +116,16 @@ def test_related_top_n_limits_entries(populated):
     finally:
         conn.close()
     report = (out_dir / f"{ARTICLE_A[:-3]}.md").read_text(encoding="utf-8")
-    assert "streaming-data-with-apache-kafka" in report
-    assert "angular-frontend-patterns" not in report
+    # The unrelated fourth article never appears...
     assert "notes-on-scaling-web-platforms" not in report
+    # ...and top_n=1 keeps at most one partner per section (two sections max).
+    partners = set(re.findall(r"\[\[articles/([a-z0-9-]+)[|\]]", report))
+    assert partners <= {
+        "angular-frontend-patterns",
+        "streaming-data-with-apache-kafka",
+        "building-event-driven-microservices",
+    }
+    assert len(partners) <= 2
 
 
 def test_generated_files_never_touch_articles(
@@ -195,8 +220,11 @@ def test_related_report_links_colliding_concept_pages(tmp_path):
         database.initialize_schema(conn)
         source = database.upsert_article(conn, "src.md", "h", title="Source")
         target = database.upsert_article(conn, "tgt.md", "h2", title="Target")
-        database.upsert_concept(conn, "C++", "technology", ConceptStatus.APPROVED)
-        database.upsert_concept(conn, "C", "technology", ConceptStatus.APPROVED)
+        cpp = database.upsert_concept(conn, "C++", "technology", ConceptStatus.APPROVED)
+        c = database.upsert_concept(conn, "C", "technology", ConceptStatus.APPROVED)
+        # Mentions give both concepts a page; name order gives C the "c" slug.
+        database.add_article_mention(conn, source, cpp, ExtractionMethod.FRONTMATTER_TAG, "v1")
+        database.add_article_mention(conn, source, c, ExtractionMethod.FRONTMATTER_TAG, "v1")
         write_concept_pages(conn, tmp_path / "concepts", articles_dir=tmp_path / "articles")
         conn.execute(
             """
@@ -216,18 +244,34 @@ def test_related_report_links_colliding_concept_pages(tmp_path):
         report = _report_text(conn, source_row, 5)
     finally:
         conn.close()
-    assert "[[c-2|C++]]" in report
+    assert "[[concepts/c-2|C++]]" in report
 
 
 def test_concept_pages_do_not_collide_on_slug(tmp_path):
     conn = database.connect(":memory:")
     try:
         database.initialize_schema(conn)
-        database.upsert_concept(conn, "C++", "technology", ConceptStatus.APPROVED)
-        database.upsert_concept(conn, "C", "technology", ConceptStatus.APPROVED)
+        article_id = database.upsert_article(conn, "src.md", "h", title="Source")
+        c1 = database.upsert_concept(conn, "C++", "technology", ConceptStatus.APPROVED)
+        c2 = database.upsert_concept(conn, "C", "technology", ConceptStatus.APPROVED)
+        database.add_article_mention(conn, article_id, c1, ExtractionMethod.FRONTMATTER_TAG, "v1")
+        database.add_article_mention(conn, article_id, c2, ExtractionMethod.FRONTMATTER_TAG, "v1")
         written = write_concept_pages(conn, tmp_path)
     finally:
         conn.close()
     names = sorted(page.name for page in written)
     assert names == ["c-2.md", "c.md"]
     assert len(set(names)) == len(names) == 2
+
+
+def test_export_prunes_stale_markdown(tmp_path):
+    """Removed articles/concepts must not leave orphan notes behind."""
+    keep = tmp_path / "concepts"
+    keep.mkdir()
+    (keep / "current.md").write_text("keep me", encoding="utf-8")
+    (keep / "obsolete.md").write_text("stale", encoding="utf-8")
+    (keep / "ignored.txt").write_text("not markdown", encoding="utf-8")
+    removed = prune_stale_markdown(keep, {"current"})
+    assert removed == 1
+    assert {p.name for p in keep.iterdir()} == {"current.md", "ignored.txt"}
+    assert prune_stale_markdown(tmp_path / "missing-dir", {"anything"}) == 0

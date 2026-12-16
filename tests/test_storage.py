@@ -108,7 +108,7 @@ def test_derived_rows_carry_extraction_method_and_version(populated):
         conn.close()
     assert not any(empties.values()), empties
     assert sim_empty == 0
-    assert {"explicit_link", "concept_jaccard", "rule_based_aggregation"} <= methods
+    assert {"explicit_link", "idf_weighted_salient_concepts", "rule_v1(semantic+idf_concepts+links)"} <= methods
 
 
 def test_relationship_rows_satisfy_the_evidence_contract(populated):

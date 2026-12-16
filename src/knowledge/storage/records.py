@@ -15,12 +15,15 @@ class ExtractionMethod(StrEnum):
     NOUN_PHRASE = "noun_phrase_tfidf"
     FRONTMATTER_TAG = "frontmatter_tag"
     MARKDOWN_AST = "markdown_ast"
+    VOCAB_MATCH = "vocabulary_match_longest_first"
 
 
 class EvidenceType(StrEnum):
     EXPLICIT_LINK = "EXPLICIT_LINK"
     SHARED_CONCEPT = "SHARED_CONCEPT"
     SEMANTIC_SIMILARITY = "SEMANTIC_SIMILARITY"
+    GENERIC_CONCEPTS_IGNORED = "GENERIC_CONCEPTS_IGNORED"
+    RULE = "RULE"
 
 
 class PipelineStage(StrEnum):

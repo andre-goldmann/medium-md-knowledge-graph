@@ -14,9 +14,12 @@ import yaml
 class PathsSettings:
     articles_dir: Path = Path("articles")
     concepts_dir: Path = Path("concepts")
+    vault_dir: Path = Path("vault")
     database_path: Path = Path("data/knowledge.db")
     embeddings_path: Path = Path("data/embeddings.npy")
     concepts_config: Path = Path("config/concepts.yaml")
+    corpus_vocabulary_config: Path = Path("config/corpus-vocabulary.yaml")
+    exclude_dirs: tuple[str, ...] = ("evals",)
 
 
 @dataclass(frozen=True)
@@ -42,24 +45,63 @@ class EmbeddingsSettings:
 
 
 @dataclass(frozen=True)
+class ConceptAnalysisSettings:
+    # A concept is salient when mentioned at least this often in one article
+    # or mentioned in a heading; single passing mentions never drive edges.
+    salient_min_count: int = 2
+    # A concept is generic when it appears in more than this share of all
+    # articles (df/N); generic concepts never drive RELATED_TO edges.
+    generic_df_ratio: float = 0.5
+
+
+@dataclass(frozen=True)
+class SharesConceptSettings:
+    # SHARE edges need specific (non-generic) shared concepts with either
+    # enough IDF weight or several concepts.
+    minimum_idf_sum: float = 1.2
+    minimum_specific_concepts: int = 2
+
+
+@dataclass(frozen=True)
+class OverlapRuleSettings:
+    # specific_concepts_plus_similarity: moderate similarity plus enough IDF
+    # weight of shared specific concepts.
+    minimum_semantic_similarity: float = 0.55
+    minimum_idf_sum: float = 2.5
+
+
+@dataclass(frozen=True)
+class MultiConceptRuleSettings:
+    # multi_concept_overlap: lower similarity but several specific shared
+    # concepts with sufficient IDF weight.
+    minimum_semantic_similarity: float = 0.45
+    minimum_shared_concepts: int = 3
+    minimum_idf_sum: float = 2.5
+
+
+@dataclass(frozen=True)
 class RelatedToSettings:
-    # Calibrated on the 15-article corpus: pair scores max out around 0.76
-    # (top-3 chunk-match mean), so 0.60 admits ~1/3 of pairs with evidence.
-    minimum_semantic_similarity: float = 0.60
-    minimum_shared_concepts: int = 1
+    # Tiered RELATED_TO synthesis, calibrated on the labeled-pair benchmark:
+    # strong semantic similarity alone, or moderate similarity plus weighted
+    # specific-concept overlap (see graph/relationships.py).
+    minimum_semantic_similarity: float = 0.58
+    overlap_rule: OverlapRuleSettings = OverlapRuleSettings()
+    multi_concept_rule: MultiConceptRuleSettings = MultiConceptRuleSettings()
 
 
 @dataclass(frozen=True)
 class SimilarToSettings:
     minimum_chunk_similarity: float = 0.5
-    # 0.85 was unreachable (max observed pair score 0.76); 0.65 keeps the top
-    # ~15% of pairs as SEMANTICALLY_SIMILAR edges.
-    minimum_article_similarity: float = 0.65
+    # Calibrated on the labeled-pair benchmark (MiniLM top-3 chunk-match mean;
+    # observed maximum ~0.69): 0.55 keeps genuinely similar article pairs.
+    minimum_article_similarity: float = 0.55
 
 
 @dataclass(frozen=True)
 class RelationshipsSettings:
     top_k_chunk_matches: int = 3
+    concepts: ConceptAnalysisSettings = ConceptAnalysisSettings()
+    shares_concept: SharesConceptSettings = SharesConceptSettings()
     related_to: RelatedToSettings = RelatedToSettings()
     similar_to: SimilarToSettings = SimilarToSettings()
 
@@ -71,7 +113,7 @@ class ExportSettings:
 
 @dataclass(frozen=True)
 class PipelineSettings:
-    processing_version: str = "v2"
+    processing_version: str = "v3"
 
 
 @dataclass(frozen=True)
@@ -149,9 +191,12 @@ def load_settings(config_path: str | Path) -> Settings:
         paths,
         articles_dir=Path(paths.articles_dir),
         concepts_dir=Path(paths.concepts_dir),
+        vault_dir=Path(paths.vault_dir),
         database_path=Path(paths.database_path),
         embeddings_path=Path(paths.embeddings_path),
         concepts_config=Path(paths.concepts_config),
+        corpus_vocabulary_config=Path(paths.corpus_vocabulary_config),
+        exclude_dirs=tuple(paths.exclude_dirs),
     )
 
     return Settings(

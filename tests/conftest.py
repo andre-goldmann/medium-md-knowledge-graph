@@ -21,13 +21,19 @@ from knowledge.embeddings.encoder import EMBEDDING_DIM
 from knowledge.extraction.normalization import build_alias_index, load_vocabulary
 from knowledge.settings import (
     ChunkingSettings,
+    ConceptAnalysisSettings,
     EmbeddingsSettings,
     ExportSettings,
     ExtractionSettings,
+    MultiConceptRuleSettings,
+    OverlapRuleSettings,
     PathsSettings,
     PipelineSettings,
+    RelatedToSettings,
     RelationshipsSettings,
     Settings,
+    SharesConceptSettings,
+    SimilarToSettings,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,6 +123,30 @@ def fake_encode():
     return encode
 
 
+def make_test_relationship_settings():
+    """Thresholds calibrated for the tiny 4-article synthetic corpus.
+
+    IDF thresholds are corpus-scale dependent (idf = log(N/df)); the values
+    shipped in settings.yaml target the 14-article real corpus, where a
+    concept shared by 2 articles carries ln(14/2) ~ 1.95. In a 4-article
+    corpus the same overlap only carries ln(4/2) ~ 0.69, so the tests pin
+    scale-appropriate values instead.
+    """
+    return RelationshipsSettings(
+        top_k_chunk_matches=3,
+        concepts=ConceptAnalysisSettings(salient_min_count=2, generic_df_ratio=0.5),
+        shares_concept=SharesConceptSettings(minimum_idf_sum=0.5, minimum_specific_concepts=2),
+        related_to=RelatedToSettings(
+            minimum_semantic_similarity=0.6,
+            overlap_rule=OverlapRuleSettings(minimum_semantic_similarity=0.5, minimum_idf_sum=0.5),
+            multi_concept_rule=MultiConceptRuleSettings(
+                minimum_semantic_similarity=0.45, minimum_shared_concepts=2, minimum_idf_sum=0.5
+            ),
+        ),
+        similar_to=SimilarToSettings(minimum_chunk_similarity=0.5, minimum_article_similarity=0.55),
+    )
+
+
 def make_settings(tmp_path: Path, **overrides) -> Settings:
     paths = PathsSettings(
         articles_dir=tmp_path / "articles",
@@ -124,12 +154,13 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
         database_path=tmp_path / "data" / "knowledge.db",
         embeddings_path=tmp_path / "data" / "embeddings.npy",
         concepts_config=VOCAB_PATH,
+        vault_dir=tmp_path / "vault",
     )
     defaults = dict(
         chunking=ChunkingSettings(),
         extraction=ExtractionSettings(),
         embeddings=EmbeddingsSettings(),
-        relationships=RelationshipsSettings(),
+        relationships=make_test_relationship_settings(),
         export=ExportSettings(),
         pipeline=PipelineSettings(processing_version="v1"),
     )
@@ -197,6 +228,7 @@ def write_config_file(settings: Settings) -> str:
             "database_path": str(settings.paths.database_path),
             "embeddings_path": str(settings.paths.embeddings_path),
             "concepts_config": str(settings.paths.concepts_config),
+            "vault_dir": str(settings.paths.vault_dir),
         },
         "chunking": {
             "target_tokens": settings.chunking.target_tokens,
@@ -216,9 +248,25 @@ def write_config_file(settings: Settings) -> str:
         },
         "relationships": {
             "top_k_chunk_matches": settings.relationships.top_k_chunk_matches,
+            "concepts": {
+                "salient_min_count": settings.relationships.concepts.salient_min_count,
+                "generic_df_ratio": settings.relationships.concepts.generic_df_ratio,
+            },
+            "shares_concept": {
+                "minimum_idf_sum": settings.relationships.shares_concept.minimum_idf_sum,
+                "minimum_specific_concepts": settings.relationships.shares_concept.minimum_specific_concepts,
+            },
             "related_to": {
                 "minimum_semantic_similarity": settings.relationships.related_to.minimum_semantic_similarity,
-                "minimum_shared_concepts": settings.relationships.related_to.minimum_shared_concepts,
+                "overlap_rule": {
+                    "minimum_semantic_similarity": settings.relationships.related_to.overlap_rule.minimum_semantic_similarity,
+                    "minimum_idf_sum": settings.relationships.related_to.overlap_rule.minimum_idf_sum,
+                },
+                "multi_concept_rule": {
+                    "minimum_semantic_similarity": settings.relationships.related_to.multi_concept_rule.minimum_semantic_similarity,
+                    "minimum_shared_concepts": settings.relationships.related_to.multi_concept_rule.minimum_shared_concepts,
+                    "minimum_idf_sum": settings.relationships.related_to.multi_concept_rule.minimum_idf_sum,
+                },
             },
             "similar_to": {
                 "minimum_chunk_similarity": settings.relationships.similar_to.minimum_chunk_similarity,

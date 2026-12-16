@@ -26,13 +26,22 @@ def test_repository_config_loads_with_spec_defaults():
     assert settings.extraction.max_candidate_noun_phrases == 20
     assert settings.embeddings.model_name == "sentence-transformers/all-MiniLM-L6-v2"
     assert settings.embeddings.device == "cpu"
-    assert settings.relationships.related_to.minimum_semantic_similarity == 0.60
-    assert settings.relationships.related_to.minimum_shared_concepts == 1
+    assert settings.relationships.related_to.minimum_semantic_similarity == 0.58
+    assert settings.relationships.related_to.overlap_rule.minimum_semantic_similarity == 0.55
+    assert settings.relationships.related_to.overlap_rule.minimum_idf_sum == 2.5
+    assert settings.relationships.related_to.multi_concept_rule.minimum_semantic_similarity == 0.45
+    assert settings.relationships.related_to.multi_concept_rule.minimum_shared_concepts == 3
+    assert settings.relationships.related_to.multi_concept_rule.minimum_idf_sum == 2.5
+    assert settings.relationships.shares_concept.minimum_idf_sum == 1.2
+    assert settings.relationships.shares_concept.minimum_specific_concepts == 2
+    assert settings.relationships.concepts.salient_min_count == 2
+    assert settings.relationships.concepts.generic_df_ratio == 0.5
     assert settings.relationships.similar_to.minimum_chunk_similarity == 0.5
-    assert settings.relationships.similar_to.minimum_article_similarity == 0.65
+    assert settings.relationships.similar_to.minimum_article_similarity == 0.55
     assert settings.relationships.top_k_chunk_matches == 3
     assert settings.export.related_top_n == 10
-    assert settings.pipeline.processing_version == "v2"
+    assert settings.pipeline.processing_version == "v3"
+    assert tuple(settings.paths.exclude_dirs) == ("evals",)
     assert settings.traversal.max_hops == 4
     assert settings.traversal.max_concept_degree == 50
     assert settings.features.phase4_agent_tools is False

@@ -18,13 +18,17 @@ def upsert_article(
     source_url: str = "",
     published_at: str = "",
     tags: Sequence[str] = (),
+    reading_time: str = "",
+    post_id: str = "",
+    email_digest_subject: str = "",
 ) -> int:
     now = utc_now()
     conn.execute(
         """
         INSERT INTO articles (path, title, author, source_url, published_at, tags,
-                              content_hash, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              content_hash, reading_time, post_id, email_digest_subject,
+                              created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(path) DO UPDATE SET
             title = excluded.title,
             author = excluded.author,
@@ -32,6 +36,9 @@ def upsert_article(
             published_at = excluded.published_at,
             tags = excluded.tags,
             content_hash = excluded.content_hash,
+            reading_time = excluded.reading_time,
+            post_id = excluded.post_id,
+            email_digest_subject = excluded.email_digest_subject,
             updated_at = excluded.updated_at
         """,
         (
@@ -42,6 +49,9 @@ def upsert_article(
             published_at,
             json.dumps(list(tags)),
             content_hash,
+            reading_time,
+            post_id,
+            email_digest_subject,
             now,
             now,
         ),
@@ -70,6 +80,9 @@ def _article_from_row(row: sqlite3.Row) -> ArticleRow:
         published_at=row["published_at"],
         tags=json.loads(row["tags"]),
         content_hash=row["content_hash"],
+        reading_time=row["reading_time"],
+        post_id=row["post_id"],
+        email_digest_subject=row["email_digest_subject"],
     )
 
 

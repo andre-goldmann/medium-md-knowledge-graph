@@ -139,6 +139,7 @@ def test_agent_tools_gate(settings, corpus, tmp_path, nlp, fake_encode, tokenize
         f"  database_path: {settings.paths.database_path}\n"
         f"  embeddings_path: {settings.paths.embeddings_path}\n"
         f"  concepts_config: {settings.paths.concepts_config}\n"
+        f"  vault_dir: {tmp_path / 'vault'}\n"
         "features:\n  phase4_agent_tools: false\n",
         encoding="utf-8",
     )

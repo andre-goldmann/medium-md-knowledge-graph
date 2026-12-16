@@ -10,7 +10,7 @@ whitespace tokenizer), targeting ~190 tokens with ~30-token overlap inside the
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol, Sequence
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -48,6 +48,13 @@ class Chunk:
     token_count: int
 
 
+class _TextPiece:
+    """Lightweight stand-in for a prose block, produced by sentence splitting."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+
 class Chunker:
     """Splits parsed article sections into token-budgeted chunks."""
 
@@ -68,6 +75,97 @@ class Chunker:
                     )
                 )
         return chunks
+
+    def chunk_prose_blocks(self, prose_blocks: Sequence) -> list[Chunk]:
+        """Pack cleaned prose blocks into chunks, per heading path.
+
+        Blocks accumulate up to the target-token budget; when a block would
+        overflow, the accumulated chunk is flushed and the previous block is
+        kept as overlap when short enough. Single blocks larger than the
+        budget (rare giant paragraphs) are split on sentence boundaries first.
+        Chunks below the minimum token count are dropped; positions are
+        renumbered afterwards so they stay contiguous. Heading paths omit the
+        article title root so the embedding input stays comparable across
+        articles.
+        """
+        budget = self._settings.target_tokens
+        max_tokens = self._settings.max_tokens
+        keep_threshold = self._settings.overlap_tokens
+        groups: dict[str, list] = {}
+        order: list[str] = []
+        for block in prose_blocks:
+            if block.kind == "heading":
+                if block.heading_path not in groups:
+                    groups[block.heading_path] = []
+                    order.append(block.heading_path)
+                continue
+            if block.heading_path not in groups:
+                groups[block.heading_path] = []
+                order.append(block.heading_path)
+            groups[block.heading_path].append(block)
+        chunks: list[Chunk] = []
+        for heading_path in order:
+            heading_tokens = self._tokenizer.count_tokens(heading_path) if heading_path else 0
+            effective_budget = max(10, min(budget, max_tokens - heading_tokens))
+            current: list = []
+            current_tokens = 0
+            for piece in self._split_oversized_blocks(groups[heading_path], effective_budget):
+                tokens = self._tokenizer.count_tokens(piece.text)
+                if current and current_tokens + tokens > effective_budget:
+                    chunks.append(self._make_chunk(heading_path, current, len(chunks)))
+                    keep = (
+                        [current[-1]]
+                        if self._tokenizer.count_tokens(current[-1].text) <= keep_threshold
+                        else []
+                    )
+                    current = keep
+                    current_tokens = sum(self._tokenizer.count_tokens(item.text) for item in current)
+                current.append(piece)
+                current_tokens += tokens
+            if current:
+                chunks.append(self._make_chunk(heading_path, current, len(chunks)))
+        kept = [chunk for chunk in chunks if chunk.token_count >= self._settings.min_tokens]
+        return [replace(chunk, position=index) for index, chunk in enumerate(kept)]
+
+    def _split_oversized_blocks(self, blocks: list, budget: int) -> list:
+        """Split single blocks that exceed the budget on sentence boundaries."""
+        pieces: list = []
+        for block in blocks:
+            if self._tokenizer.count_tokens(block.text) <= budget:
+                pieces.append(block)
+                continue
+            for sentence_group in self._sentence_groups(block.text, budget):
+                pieces.append(_TextPiece(sentence_group))
+        return pieces
+
+    def _sentence_groups(self, text: str, budget: int) -> list[str]:
+        """Pack sentences into token-budgeted groups with a small overlap."""
+        sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+        sentences = [s.strip() for s in sentences if s.strip()]
+        groups: list[str] = []
+        current: list[str] = []
+        current_tokens = 0
+        for sentence in sentences:
+            tokens = self._tokenizer.count_tokens(sentence)
+            if current and current_tokens + tokens > budget:
+                groups.append(" ".join(current))
+                keep = [current[-1]] if self._tokenizer.count_tokens(current[-1]) <= self._settings.overlap_tokens else []
+                current = keep
+                current_tokens = sum(self._tokenizer.count_tokens(s) for s in current)
+            current.append(sentence)
+            current_tokens += tokens
+        if current:
+            groups.append(" ".join(current))
+        return groups
+
+    def _make_chunk(self, heading_path: str, blocks: list, position: int) -> Chunk:
+        text = " ".join(block.text for block in blocks)
+        return Chunk(
+            position=position,
+            heading_path=heading_path,
+            text=text,
+            token_count=self._tokenizer.count_tokens(text),
+        )
 
     def _section_budget(self, heading_path: str) -> int:
         """Content token budget so heading path + content stays within max_tokens."""

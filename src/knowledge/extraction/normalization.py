@@ -57,6 +57,7 @@ class ConceptSpec:
     name: str
     category: str
     aliases: tuple[str, ...] = field(default_factory=tuple)
+    case_sensitive: bool = False
 
 
 def normalize_label(text: str) -> str:
@@ -70,18 +71,52 @@ def normalize_label(text: str) -> str:
     return _WHITESPACE_RE.sub(" ", lowered).strip()
 
 
-def load_vocabulary(path: str | Path) -> list[ConceptSpec]:
-    """Load the controlled concept vocabulary from config/concepts.yaml."""
+def _read_vocabulary(path: str | Path) -> list[dict]:
     with Path(path).open("r", encoding="utf-8") as handle:
         raw = yaml.safe_load(handle) or {}
+    return [entry for entry in raw.get("concepts", []) or [] if isinstance(entry, dict)]
+
+
+def _spec_from_entry(entry: dict) -> ConceptSpec:
+    name = str(entry.get("name") or "").strip()
+    aliases = tuple(
+        str(alias).strip() for alias in entry.get("aliases", []) or [] if str(alias).strip()
+    )
+    return ConceptSpec(
+        name=name,
+        category=str(entry.get("category") or "concept"),
+        aliases=aliases,
+        case_sensitive=bool(entry.get("cs") or entry.get("case_sensitive") or False),
+    )
+
+
+def load_vocabulary(path: str | Path) -> list[ConceptSpec]:
+    """Load the controlled concept vocabulary from config/concepts.yaml."""
     specs: list[ConceptSpec] = []
-    for entry in raw.get("concepts", []) or []:
-        name = str(entry.get("name") or "").strip()
-        if not name:
-            continue
-        aliases = tuple(str(alias).strip() for alias in entry.get("aliases", []) or [] if str(alias).strip())
-        specs.append(ConceptSpec(name=name, category=str(entry.get("category") or "concept"), aliases=aliases))
+    for entry in _read_vocabulary(path):
+        spec = _spec_from_entry(entry)
+        if spec.name:
+            specs.append(spec)
     return specs
+
+
+def load_merged_vocabulary(approved_path: str | Path, corpus_path: str | Path | None = None) -> list[ConceptSpec]:
+    """Merge the approved vocabulary with the curated corpus vocabulary.
+
+    The approved file (config/concepts.yaml) is loaded first and wins on
+    name clashes; the corpus vocabulary (config/corpus-vocabulary.yaml)
+    adds corpus-specific concepts and aliases. Both count as approved
+    for graph purposes — they are curated lists, not candidates.
+    """
+    merged: dict[str, ConceptSpec] = {}
+    for spec in load_vocabulary(approved_path):
+        merged[spec.name.lower()] = spec
+    if corpus_path is not None and Path(corpus_path).exists():
+        for entry in _read_vocabulary(corpus_path):
+            spec = _spec_from_entry(entry)
+            if spec.name and spec.name.lower() not in merged:
+                merged[spec.name.lower()] = spec
+    return list(merged.values())
 
 
 def build_alias_index(vocabulary: Sequence[ConceptSpec]) -> dict[str, str]:
