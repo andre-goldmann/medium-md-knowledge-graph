@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 _REQUIRED_FIELDS = (
@@ -174,16 +174,13 @@ def validate_ideas(
     available_articles: Mapping[str, str],
     eligible_articles: frozenset[str] | None,
     article_texts: Mapping[str, str],
-    prior_history: tuple[Any, ...] = (),
 ) -> ValidationOutcome:
     """Validate the model's Ideas against the graph.
 
     ``available_articles`` maps every Article path the model was given to its
     title; ``eligible_articles`` (``None`` = all) is the subset allowed to
     ground Ideas; ``article_texts`` carries the raw Article text for
-    repository-URL checks; ``prior_history`` holds the earlier Idea entries
-    whose names must not repeat (an extended overlap is renamed and pointed
-    at the earlier Idea).
+    repository-URL checks.
     """
     ideas: list[Idea] = []
     dropped: list[tuple[str, str]] = []
@@ -256,61 +253,6 @@ def validate_ideas(
         dropped=tuple(dropped),
         rejected_blocks=tuple(rejected_blocks),
     )
-
-
-def apply_history(
-    ideas: tuple[Idea, ...],
-    prior_history: tuple[Any, ...],
-) -> tuple[tuple[Idea, ...], tuple[tuple[str, str], ...]]:
-    """Omit names already in the Idea history; rename the overlaps that add
-    an Article or a Mentioned project and point them at the earlier Idea.
-
-    Runs before the cap is applied, so a slot is never spent on a proposal
-    the developer has already seen.
-    """
-    history_by_name = {entry.name.lower(): entry for entry in prior_history}
-    taken_names = set(history_by_name)
-    published: list[Idea] = []
-    dropped: list[tuple[str, str]] = []
-    for idea in ideas:
-        entry = history_by_name.get(idea.name.lower())
-        if entry is None:
-            published.append(idea)
-            taken_names.add(idea.name.lower())
-            continue
-        if _extends(entry, idea):
-            new_name = _fresh_name(idea.name, taken_names)
-            taken_names.add(new_name.lower())
-            published.append(replace(idea, name=new_name, builds_on=entry.name))
-            continue
-        dropped.append(
-            (idea.name, "name already in the Idea history (proposed on an earlier run)")
-        )
-    return tuple(published), tuple(dropped)
-
-
-def _extends(entry, idea: Idea) -> bool:
-    """An overlap that adds an Article or a Mentioned project."""
-    if set(idea.articles) - set(entry.articles):
-        return True
-    entry_urls = {block.url for block in entry.building_blocks if block.url}
-    entry_names = {block.name for block in entry.building_blocks}
-    for block in idea.building_blocks:
-        if block.url and block.url not in entry_urls:
-            return True
-        if not block.url and block.name not in entry_names:
-            return True
-    return False
-
-
-def _fresh_name(name: str, taken: set[str]) -> str:
-    """A deterministic new name that collides with nothing taken."""
-    candidate = name
-    counter = 2
-    while candidate.lower() in taken:
-        candidate = f"{name} ({counter})"
-        counter += 1
-    return candidate
 
 
 def _clean_name(raw: dict) -> str | None:

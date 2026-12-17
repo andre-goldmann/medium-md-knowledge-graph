@@ -12,7 +12,7 @@ the one Idea history.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from ..settings import Settings
@@ -78,6 +78,10 @@ def write_run_state(output_dir: Path, state: IdeaRunState) -> None:
     )
 
 
+def _completed_at() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 def build_run_state(
     settings: Settings,
     *,
@@ -86,7 +90,6 @@ def build_run_state(
     agent: str,
     after: date,
 ) -> IdeaRunState:
-    from .state_clock import completed_at
     from .window import format_after_flag
 
     return IdeaRunState(
@@ -97,7 +100,7 @@ def build_run_state(
         after=format_after_flag(after),
         article_hashes=dict(article_hashes),
         agent=agent,
-        completed_at=completed_at(),
+        completed_at=_completed_at(),
     )
 
 

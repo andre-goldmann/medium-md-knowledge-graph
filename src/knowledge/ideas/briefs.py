@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from . import artifacts
+from . import prompts
 from .model import BuildingBlock
 
 
@@ -103,6 +104,97 @@ def write_briefs(output_dir: Path, briefs: dict[str, ArticleBrief]) -> None:
 def prune_briefs(briefs: dict[str, ArticleBrief], current_paths: set[str]) -> dict[str, ArticleBrief]:
     """The store covers the Articles the graph holds, no others."""
     return {path: brief for path, brief in briefs.items() if path in current_paths}
+
+
+@dataclass(frozen=True)
+class ArticlePayload:
+    """What the ideas run needs to ask the Agent and validate Mentioned projects."""
+
+    entries: list[dict]
+    texts: dict[str, str]
+    full_text_paths: frozenset[str]
+
+
+def prepare_article_payload(
+    output_dir: Path,
+    articles_dir: Path,
+    *,
+    article_hashes: Mapping[str, str],
+    titles: Mapping[str, str],
+    changed_paths: frozenset[str],
+    language: str,
+    eligible_paths: frozenset[str] | None,
+) -> ArticlePayload:
+    """Read in-window Articles, choose full text or stored brief for each."""
+    stored = load_briefs(output_dir)
+    full_text_paths = _full_text_paths(
+        changed_paths=changed_paths,
+        article_hashes=article_hashes,
+        stored_briefs=stored,
+        language=language,
+    )
+    texts = {
+        path: (articles_dir / path).read_text(encoding="utf-8")
+        for path in sorted(article_hashes)
+    }
+    entries: list[dict] = []
+    for path in sorted(article_hashes):
+        eligible = eligible_paths is None or path in eligible_paths
+        title = titles[path]
+        if path in full_text_paths:
+            entries.append(
+                prompts.article_full_entry(
+                    path, title, eligible=eligible, text=texts[path]
+                )
+            )
+        else:
+            entries.append(
+                prompts.article_brief_entry(
+                    path,
+                    title,
+                    eligible=eligible,
+                    brief=stored[path].to_payload(),
+                )
+            )
+    return ArticlePayload(entries=entries, texts=texts, full_text_paths=full_text_paths)
+
+
+def commit_briefs(
+    output_dir: Path,
+    raw_briefs: Any,
+    *,
+    full_text_paths: frozenset[str],
+    article_hashes: Mapping[str, str],
+    titles: Mapping[str, str],
+    language: str,
+    graph_article_paths: set[str],
+) -> None:
+    """Merge new briefs, prune to the graph, and write — only after validation."""
+    stored = load_briefs(output_dir)
+    new_briefs = parse_briefs(
+        raw_briefs,
+        full_text_paths=full_text_paths,
+        article_hashes=article_hashes,
+        titles=titles,
+        language=language,
+    )
+    merged = prune_briefs({**stored, **new_briefs}, graph_article_paths)
+    write_briefs(output_dir, merged)
+
+
+def _full_text_paths(
+    *,
+    changed_paths: frozenset[str],
+    article_hashes: Mapping[str, str],
+    stored_briefs: dict[str, ArticleBrief],
+    language: str,
+) -> frozenset[str]:
+    full = set(changed_paths)
+    for path, content_hash in article_hashes.items():
+        brief = stored_briefs.get(path)
+        if brief is None or not brief.usable_for(content_hash=content_hash, language=language):
+            full.add(path)
+    return frozenset(full)
 
 
 def parse_briefs(

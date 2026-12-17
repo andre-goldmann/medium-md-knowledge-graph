@@ -62,7 +62,7 @@ def agent_label(agent: str) -> str:
 
 
 class ModelClient(Protocol):
-    """The seam the engine depends on: one completion call, two prompts."""
+    """The seam the ideas run depends on: one completion call, two prompts."""
 
     def complete(self, system: str, user: str) -> str: ...
 
