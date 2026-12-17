@@ -16,6 +16,7 @@ from knowledge.ideas import artifacts, ranking
 from knowledge.ideas.model import BuildingBlock, Idea
 from knowledge.ideas.run import run_ideas
 from knowledge.settings import IdeasSettings
+from knowledge.storage import database
 
 from corpus_constants import ARTICLE_A, ARTICLE_B, ARTICLE_C
 
@@ -265,19 +266,45 @@ def test_third_single_article_idea_is_named_and_frees_its_slot(populated, ideas_
 
 
 def test_duplicate_combination_is_named_and_a_subset_can_publish(populated, ideas_settings):
+    """A pair and a larger set that contains it are different Ideas. A second
+    Combination of that same pair, listed the other way round, is named and
+    dropped."""
     settings = ideas_settings()
+    conn = database.connect(settings.paths.database_path)
+    try:
+        articles = database.list_articles(conn)
+        ids = {article.path: article.id for article in articles}
+        conn.execute(
+            """
+            INSERT INTO article_relationships
+                (source_id, target_id, relationship_type, score, evidence,
+                 extraction_method, processing_version)
+            VALUES (?, ?, 'SEMANTICALLY_SIMILAR', ?, ?, 'test', 'v1')
+            """,
+            (
+                ids[ARTICLE_B],
+                ids[ARTICLE_C],
+                0.61,
+                '[{"type": "SEMANTIC_SIMILARITY", "source_section": "## Persistence", '
+                '"target_section": "## Signals", "score": 0.61}]',
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
     client = FakeClient(
         _model_response(
             [
                 _raw_idea("Pair High", [ARTICLE_A, ARTICLE_B], rating=5),
-                _raw_idea("Bridge", [ARTICLE_A, ARTICLE_C], rating=4),
+                _raw_idea("Larger", [ARTICLE_A, ARTICLE_B, ARTICLE_C], rating=4),
                 _raw_idea("Pair Low", [ARTICLE_B, ARTICLE_A], rating=3),
             ]
         )
     )
 
     assert run_ideas(settings, agent="zai", client_factory=lambda agent: client) == 0
-    assert _published_names(settings) == ["Pair High", "Bridge"]
+    assert _published_names(settings) == ["Pair High", "Larger"]
     report = _report(settings)
     assert (
         "Pair Low: the set of Articles "

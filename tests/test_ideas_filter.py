@@ -306,6 +306,10 @@ def test_typed_singular_that_is_not_a_name_or_alias_selects_nothing(
         _article("Kubernetes", "Kubernetes runs the cluster."),
         encoding="utf-8",
     )
+    (settings.paths.articles_dir / "short-stem.md").write_text(
+        _article("Short stem", "Kubernete is not a platform."),
+        encoding="utf-8",
+    )
     run_pipeline_fn(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
 
     configured = ideas_settings()
@@ -319,6 +323,7 @@ def test_typed_singular_that_is_not_a_name_or_alias_selects_nothing(
     assert _run(configured, stem, concepts=("Kubernetes",), force=True) == 0
     eligible = _eligible_paths(stem)
     assert eligible["kubernetes.md"] is True
+    assert eligible["short-stem.md"] is False
     assert eligible["personal-ai-agent.md"] is False
 
 
