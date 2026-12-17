@@ -18,6 +18,7 @@ relationships leaves such a fingerprint behind, and the gate refuses.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,6 +64,13 @@ class GraphCurrency:
     stored_processing_version: str = ""
 
 
+def _append_reasons(
+    reasons: list[str], paths: Iterable[str], message: Callable[[str], str]
+) -> None:
+    """Record one stale-graph reason per path, paths already in report order."""
+    reasons.extend(message(path) for path in paths)
+
+
 def check_graph_currency(settings: Settings) -> GraphCurrency:
     """Compare the graph against the articles directory and the configured
     processing version."""
@@ -101,18 +109,23 @@ def check_graph_currency(settings: Settings) -> GraphCurrency:
     graph_hashes = {article.path: article.content_hash for article in articles}
 
     added = sorted(set(disk_hashes) - set(graph_hashes))
-    for path in added:
-        reasons.append(f"article on disk is not in the graph: {path}")
+    _append_reasons(
+        reasons, added, lambda path: f"article on disk is not in the graph: {path}"
+    )
     removed = sorted(set(graph_hashes) - set(disk_hashes))
-    for path in removed:
-        reasons.append(f"article in the graph is missing from disk: {path}")
+    _append_reasons(
+        reasons,
+        removed,
+        lambda path: f"article in the graph is missing from disk: {path}",
+    )
     changed = sorted(
         path
         for path in set(disk_hashes) & set(graph_hashes)
         if disk_hashes[path] != graph_hashes[path]
     )
-    for path in changed:
-        reasons.append(f"article changed since the last graph run: {path}")
+    _append_reasons(
+        reasons, changed, lambda path: f"article changed since the last graph run: {path}"
+    )
 
     stored_versions = {row["processing_version"] for row in state.values()}
     if len(stored_versions) == 1:
@@ -134,24 +147,29 @@ def check_graph_currency(settings: Settings) -> GraphCurrency:
     # commits article rows and versions before embeddings and relationships
     # run, so versions alone cannot distinguish a finished build from a
     # crashed one (#66).
-    for path in sorted(set(graph_hashes) - set(state)):
-        reasons.append(f"article in the graph has no processing state: {path}")
-    for path in sorted(
-        path
-        for path in set(graph_hashes) & set(state)
-        if state[path]["content_hash"] != graph_hashes[path]
-    ):
-        reasons.append(
-            f"article processing state does not match the stored article: {path}"
-        )
-    for path in sorted(
-        path
-        for path in set(graph_hashes) & set(state)
-        if not ALL_PIPELINE_STAGES <= set(state[path]["stages_completed"])
-    ):
-        reasons.append(
-            f"graph build for '{path}' did not complete every pipeline stage"
-        )
+    _append_reasons(
+        reasons,
+        sorted(set(graph_hashes) - set(state)),
+        lambda path: f"article in the graph has no processing state: {path}",
+    )
+    _append_reasons(
+        reasons,
+        sorted(
+            path
+            for path in set(graph_hashes) & set(state)
+            if state[path]["content_hash"] != graph_hashes[path]
+        ),
+        lambda path: f"article processing state does not match the stored article: {path}",
+    )
+    _append_reasons(
+        reasons,
+        sorted(
+            path
+            for path in set(graph_hashes) & set(state)
+            if not ALL_PIPELINE_STAGES <= set(state[path]["stages_completed"])
+        ),
+        lambda path: f"graph build for '{path}' did not complete every pipeline stage",
+    )
 
     return GraphCurrency(
         current=not reasons,

@@ -26,8 +26,14 @@ import yaml
 from markdown_it import MarkdownIt
 
 FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
-WIKI_LINK_RE = re.compile(r"\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]")
-WIKI_LINK_CLEAN_RE = re.compile(r"\[\[([^\[\]|#]*)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]")
+def _wiki_link_pattern(target_quantifier: str) -> str:
+    """One wiki-link grammar, two target strictness levels: resolving links
+    requires a target, cleaning also tolerates bare anchors like [[#section]]."""
+    return rf"\[\[([^\[\]|#]{target_quantifier})(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]"
+
+
+WIKI_LINK_RE = re.compile(_wiki_link_pattern("+"))
+WIKI_LINK_CLEAN_RE = re.compile(_wiki_link_pattern("*"))
 EXTERNAL_PREFIXES = ("http://", "https://", "mailto://", "mailto:")
 
 MARKDOWN_LINK_TYPE = "markdown_link"
@@ -267,18 +273,20 @@ BOILER_HEAD_RE = re.compile(
 )
 # Single promo/newsletter lines ("Follow me ...", "Give it a clap ...").
 # "Subscribe" is a call to action only in recognizable shapes — polite
-# imperatives, author- or newsletter-directed objects, urgency adverbs, or a
-# standalone imperative line. Technical prose about consumers and
-# publish-subscribe messaging ("consumers subscribe to topics") survives (#68).
+# imperatives, "click subscribe"-style support requests, author- or
+# newsletter-directed objects, urgency adverbs, or a standalone imperative
+# line. Technical prose about consumers and publish-subscribe messaging
+# ("consumers subscribe to topics") survives (#68).
 PROMO_LINE_RE = re.compile(
     r"(\bclaps?\b|👏|\bfollow\s+(me|\*\*)|found this useful\?"
-    r"|share your favorite tools in the comments|support me|follow me on"
+    r"|share your favorite tools in the comments|follow me on"
+    r"|\bsupport\s+(?:me|this\s+(?:work|blog|newsletter|channel|project))\b"
     r"|\bplease\s+subscribe\b|\bdon['’]t\s+forget\s+to\s+subscribe\b"
-    r"|\bsubscribe\s+to\s+(?:get\b|my\b|our\b|this\b)"
+    r"|\bsubscribe\s+to\s+(?:(?:get|receive|join)\b|my\b|our\b|this\b)"
     r"|\bsubscribe\s+to\s+(?:the\s+)?(?:newsletter|blog|feed|mailing\s+list"
     r"|e-?mails?|updates|posts|publication|substack)\b"
     r"|\bsubscribe\s+for\s+(?:more|updates|future|weekly|regular|new|exclusive)\b"
-    r"|\bsubscribe\s+(?:now|today)\b"
+    r"|\bsubscribe\s+(?:now|today|below|here)\b"
     r"|^\s*(?:[-*+]\s*)?\**\s*subscribe(?:\s+me)?\s*\**\s*[.!]*\s*$)",
     re.IGNORECASE,
 )

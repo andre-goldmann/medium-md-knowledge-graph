@@ -23,9 +23,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from ..storage.records import EvidenceType, ExtractionMethod
+
+if TYPE_CHECKING:
+    from ..embeddings.similarity import ArticlePairMatches
 
 EXPLICIT_LINK = "LINKS_TO"
 SHARES_CONCEPT = "SHARES_CONCEPT"
@@ -250,6 +253,11 @@ def related_score(
     return min(1.0, score)
 
 
+def _canonical_pair(first_id: int, second_id: int) -> tuple[int, int]:
+    """The Article pair in one fixed order, so either direction indexes alike."""
+    return (first_id, second_id) if first_id <= second_id else (second_id, first_id)
+
+
 def build_relationships(
     article_pair_matches,
     concept_details_by_article: dict[int, dict[str, ConceptMentionStats]],
@@ -279,16 +287,15 @@ def build_relationships(
 
     links_by_pair: dict[tuple[int, int], list[LinkEvidence]] = {}
     for link in resolved_links:
-        pair = (min(link.article_id, link.target_article_id), max(link.article_id, link.target_article_id))
-        links_by_pair.setdefault(pair, []).append(link)
+        links_by_pair.setdefault(_canonical_pair(link.article_id, link.target_article_id), []).append(link)
 
     # Index semantic matches and links by canonical Article pair once; the
     # per-pair loop below only does dictionary lookups. Scanning the dense
     # match list per pair made synthesis O(N⁴), including on unchanged runs
     # (#67).
-    matches_by_pair: dict[tuple[int, int], object] = {}
+    matches_by_pair: dict[tuple[int, int], ArticlePairMatches] = {}
     for pair_match in article_pair_matches:
-        pair = tuple(sorted((pair_match.article_a_id, pair_match.article_b_id)))
+        pair = _canonical_pair(pair_match.article_a_id, pair_match.article_b_id)
         if pair not in matches_by_pair:
             matches_by_pair[pair] = pair_match
 

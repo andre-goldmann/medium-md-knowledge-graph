@@ -6,6 +6,7 @@ from ..storage.database import ArticleRow
 from ..storage.records import EvidenceType
 from .loaders import ConceptPageData, ExportBundle, RelatedEdgeView
 from .slugs import slugify
+from .wiki_targets import source_wiki_target
 
 RELATIONSHIP_HEADINGS = {
     "RELATED_TO": "Related articles (RELATED_TO)",
@@ -33,9 +34,7 @@ def render_concept_page(data: ConceptPageData, *, article_targets: dict[int, str
     lines.append("## Articles")
     if data.articles:
         for article in data.articles:
-            target = article_targets.get(
-                article.id, f"articles/{article.path.removesuffix('.md')}"
-            )
+            target = article_targets.get(article.id, source_wiki_target(article))
             title = article.title or article.path
             lines.append(f"- [[{target}|{title}]]")
     else:
@@ -46,9 +45,7 @@ def render_concept_page(data: ConceptPageData, *, article_targets: dict[int, str
 
 def _wiki_link(article: ArticleRow, article_targets: dict[int, str]) -> str:
     display = article.title or article.path
-    target = article_targets.get(
-        article.id, f"articles/{article.path.removesuffix('.md')}"
-    )
+    target = article_targets.get(article.id, source_wiki_target(article))
     return f"[[{target}|{display}]]"
 
 

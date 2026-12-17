@@ -213,3 +213,16 @@ def test_vocabulary_still_matches_hyphen_interchange_and_trailing_dash(matchers)
         for mention in find_mentions("the Apache-Kafka broker and Kafka - the good parts", matchers)
     ]
     assert any("Kafka" in surface for surface in surfaces)
+
+
+def test_compound_adjectives_never_match_a_concept_head(matchers):
+    """A hyphenated continuation is locally indistinguishable from a filename
+    slug ("kafka-ops-01.md" vs "Kafka-based"); the pipeline favours precision
+    — false mentions create false shared-concept relationships — so compound
+    heads yield no evidence. Filename prefixes stay blocked, hyphen/space
+    interchange still matches (#69)."""
+    from knowledge.extraction.vocab_match import find_mentions
+
+    text = "Kafka-based streaming platforms scale well. Kubernetes-backed jobs run nightly."
+    surfaces = [mention.surface for mention in find_mentions(text, matchers)]
+    assert surfaces == []

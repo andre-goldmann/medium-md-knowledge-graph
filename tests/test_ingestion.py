@@ -461,3 +461,14 @@ def test_wiki_link_labels_reach_prose_and_targets_do_not():
     assert "plain-navigation-target" not in prose
     assert "kubernetes-scaling" not in prose
     assert "[[" not in prose
+
+
+def test_recognized_subscribe_cta_shapes_are_filtered():
+    """Real-world call-to-action phrasings the whitelist must catch (#68)."""
+    for line in (
+        "Subscribe below to receive updates.",
+        "Subscribe here for weekly deep dives.",
+        "Click subscribe to support this work.",
+        "Subscribe to receive my weekly letter.",
+    ):
+        assert extract_prose_blocks([line]) == [], line

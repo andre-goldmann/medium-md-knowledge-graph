@@ -22,6 +22,11 @@ class ArticleExportNames:
     report_basenames: dict[int, str]
 
 
+def source_wiki_target(article: ArticleRow) -> str:
+    """Wiki target addressing the Article source in the repository (#70)."""
+    return f"articles/{article.path.removesuffix('.md')}"
+
+
 def article_path_export_maps(articles: list[ArticleRow]) -> ArticleExportNames:
     """Wiki-link targets and flat report basenames using one collision policy.
 
@@ -44,7 +49,7 @@ def article_path_export_maps(articles: list[ArticleRow]) -> ArticleExportNames:
         else:
             base = article_stem(article.path)
             vault_wiki_targets[article.id] = f"articles/{base}"
-        source_wiki_targets[article.id] = f"articles/{article.path.removesuffix('.md')}"
+        source_wiki_targets[article.id] = source_wiki_target(article)
         report_basenames[article.id] = allocate_unique_slug(base, used, case_insensitive=True)
     return ArticleExportNames(
         vault_wiki_targets=vault_wiki_targets,
