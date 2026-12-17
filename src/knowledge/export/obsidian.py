@@ -82,7 +82,7 @@ def write_concept_pages(
         data = load_concept_page_data(conn, concept_id)
         page = concepts_dir / f"{bundle.concept_files[concept_id]}.md"
         page.write_text(
-            render_concept_page(data, article_targets=bundle.article_targets),
+            render_concept_page(data, article_targets=bundle.source_article_targets),
             encoding="utf-8",
         )
         written.append(page)

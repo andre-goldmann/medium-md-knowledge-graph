@@ -51,7 +51,13 @@ class RelatedEdgeView:
 
 @dataclass(frozen=True)
 class ExportBundle:
+    """Article targets come in two flavors: ``article_targets`` address notes
+    in the exported standalone vault, ``source_article_targets`` address the
+    Article sources in the repository (concept pages, related-article
+    reports, and the ``report`` command) (#70)."""
+
     article_targets: dict[int, str]
+    source_article_targets: dict[int, str]
     report_filenames: dict[int, str]
     concept_slug_by_name: dict[str, str]
     concept_files: dict[int, str]
@@ -78,7 +84,8 @@ def load_export_bundle(conn: sqlite3.Connection) -> ExportBundle:
     concept_files = concept_filename_map(concept_rows)
     concept_slug_by_name = {row["name"]: concept_files[int(row["id"])] for row in concept_rows}
     return ExportBundle(
-        article_targets=names.wiki_targets,
+        article_targets=names.vault_wiki_targets,
+        source_article_targets=names.source_wiki_targets,
         report_filenames=names.report_basenames,
         concept_slug_by_name=concept_slug_by_name,
         concept_files=concept_files,

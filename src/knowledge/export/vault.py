@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..ingestion.markdown_parser import parse_article
@@ -37,17 +37,6 @@ from .validation import ensure_export_paths_safe
 from .obsidian import prune_stale_markdown
 
 _RELATIONSHIP_ORDER = ("RELATED_TO", "SHARES_CONCEPT", "SEMANTICALLY_SIMILAR", "LINKS_TO")
-
-
-def _vault_article_targets(bundle: ExportBundle) -> dict[int, str]:
-    """Vault-relative wiki targets; colliding stems keep the source folder."""
-    targets: dict[int, str] = {}
-    for article_id, target in bundle.article_targets.items():
-        if target.startswith("articles/"):
-            targets[article_id] = target
-        else:
-            targets[article_id] = f"articles/{target}"
-    return targets
 
 
 def _prune_vault_article_notes(notes_root: Path, keep_targets: set[str]) -> int:
@@ -475,7 +464,6 @@ def write_vault(conn: sqlite3.Connection, settings: Settings) -> VaultStats:
     ensure_export_paths_safe(Path(settings.paths.articles_dir), vault_dir)
     processing_version = settings.pipeline.processing_version
     bundle = load_export_bundle(conn)
-    bundle = replace(bundle, article_targets=_vault_article_targets(bundle))
     stats = VaultStats()
     stats.article_notes = write_article_notes(conn, vault_dir, settings, bundle, processing_version)
     total_articles = len(bundle.articles_by_id)

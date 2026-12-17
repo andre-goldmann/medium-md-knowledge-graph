@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..storage.database import ArticleRow
 from ..storage.records import EvidenceType
 from .loaders import ConceptPageData, ExportBundle, RelatedEdgeView
-from .slugs import article_stem, slugify
+from .slugs import slugify
 
 RELATIONSHIP_HEADINGS = {
     "RELATED_TO": "Related articles (RELATED_TO)",
@@ -33,7 +33,9 @@ def render_concept_page(data: ConceptPageData, *, article_targets: dict[int, str
     lines.append("## Articles")
     if data.articles:
         for article in data.articles:
-            target = article_targets.get(article.id, f"articles/{article_stem(article.path)}")
+            target = article_targets.get(
+                article.id, f"articles/{article.path.removesuffix('.md')}"
+            )
             title = article.title or article.path
             lines.append(f"- [[{target}|{title}]]")
     else:
@@ -44,7 +46,9 @@ def render_concept_page(data: ConceptPageData, *, article_targets: dict[int, str
 
 def _wiki_link(article: ArticleRow, article_targets: dict[int, str]) -> str:
     display = article.title or article.path
-    target = article_targets.get(article.id, f"articles/{article_stem(article.path)}")
+    target = article_targets.get(
+        article.id, f"articles/{article.path.removesuffix('.md')}"
+    )
     return f"[[{target}|{display}]]"
 
 
@@ -108,7 +112,9 @@ def render_related_report(
     bundle: ExportBundle,
 ) -> str:
     articles_by_id = bundle.articles_by_id
-    article_targets = bundle.article_targets
+    # Reports live in the repository and must address the Article sources,
+    # subdirectories included — not the flattened standalone-vault notes (#70).
+    article_targets = bundle.source_article_targets
     concept_slug_by_name = bundle.concept_slug_by_name
 
     by_type: dict[str, list[RelatedEdgeView]] = {}

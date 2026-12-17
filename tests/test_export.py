@@ -212,8 +212,8 @@ def test_export_uses_directory_preserving_article_wiki_links(tmp_path):
         )
     finally:
         conn.close()
-    assert "[[one/note|One]]" in text
-    assert "[[two/note|Two]]" in text
+    assert "[[articles/one/note|One]]" in text
+    assert "[[articles/two/note|Two]]" in text
 
 
 def test_related_report_links_colliding_concept_pages(tmp_path):
@@ -328,3 +328,46 @@ def test_vault_notes_keep_colliding_article_names(settings):
     graph = json.loads((vault / "data" / "graph.json").read_text(encoding="utf-8"))
     edge_paths = {(edge["source_path"], edge["target_path"]) for edge in graph["edges"]}
     assert ("articles/topic-a/post", "articles/topic-b/post") in edge_paths
+
+
+def test_nested_article_repo_links_point_at_the_source_path(settings, tmp_path):
+    """Repository concept pages and related-article reports must link the
+    Article's real source path; only the standalone vault flattens unique
+    stems into articles/<stem> (#70)."""
+    conn = database.connect(":memory:")
+    try:
+        database.initialize_schema(conn)
+        nested_id = database.upsert_article(conn, "guides/post.md", "h1", title="Nested Post")
+        flat_id = database.upsert_article(conn, "other.md", "h2", title="Other")
+        concept_id = database.upsert_concept(conn, "Shared", "concept", ConceptStatus.APPROVED)
+        database.add_article_mention(conn, nested_id, concept_id, ExtractionMethod.FRONTMATTER_TAG, "v1")
+        database.add_article_mention(conn, flat_id, concept_id, ExtractionMethod.FRONTMATTER_TAG, "v1")
+        conn.execute(
+            """
+            INSERT INTO article_relationships (
+                source_id, target_id, relationship_type, score, evidence,
+                extraction_method, processing_version
+            ) VALUES (?, ?, 'RELATED_TO', 1.0, ?, 'rule', 'v1')
+            """,
+            (flat_id, nested_id, json.dumps([{"type": "SHARED_CONCEPT", "concept": "Shared"}])),
+        )
+        conn.commit()
+        concept_page = write_concept_pages(conn, tmp_path / "concepts")[0].read_text(encoding="utf-8")
+        nested_row = database.get_article_by_path(conn, "guides/post.md")
+        flat_row = database.get_article_by_path(conn, "other.md")
+        nested_report = _report_text(conn, nested_row, 5)
+        flat_report = _report_text(conn, flat_row, 5)
+        write_vault(conn, settings)
+    finally:
+        conn.close()
+
+    # Repository pages address the source file, subdirectory included.
+    assert "[[articles/guides/post|Nested Post]]" in concept_page
+    assert "[[articles/guides/post|Nested Post]]" in flat_report
+    assert "[[articles/other|Other]]" in nested_report
+    # The standalone vault still flattens the unique stem, and its links match.
+    vault = tmp_path / "vault"
+    note = vault / "articles" / "post.md"
+    assert note.is_file()
+    assert not (vault / "articles" / "guides" / "post.md").exists()
+    assert "[[articles/other|Other]]" in note.read_text(encoding="utf-8")
