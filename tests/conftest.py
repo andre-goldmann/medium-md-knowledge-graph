@@ -76,6 +76,14 @@ def alias_index(vocabulary):
 
 
 @pytest.fixture(scope="session")
+def matchers(vocabulary):
+    """The compiled vocabulary matchers the pipeline itself would build."""
+    from knowledge.extraction.vocab_match import build_matchers
+
+    return build_matchers(vocabulary)
+
+
+@pytest.fixture(scope="session")
 def fixture_articles():
     """rel_path -> text of the committed synthetic fixture articles."""
     return {

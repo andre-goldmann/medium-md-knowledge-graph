@@ -443,3 +443,21 @@ def test_promotional_subscribe_calls_to_action_are_still_dropped():
     assert "forget to subscribe" not in prose
     assert "never miss a post" not in prose
     assert prose == "Real content about Kafka keeps flowing below the promos."
+
+
+def test_wiki_link_labels_reach_prose_and_targets_do_not():
+    """Wiki-link labels are content; filename targets are navigation (#69)."""
+    lines = [
+        "# Title",
+        "",
+        "Read [[angular-frontend-patterns|frontend architecture]] for deployment details.",
+        "",
+        "See [[plain-navigation-target]] and [[kubernetes-scaling#limits|scaling limits]] next.",
+    ]
+    prose = "\n".join(block.text for block in extract_prose_blocks(lines))
+    assert "frontend architecture" in prose
+    assert "scaling limits" in prose
+    assert "angular-frontend-patterns" not in prose
+    assert "plain-navigation-target" not in prose
+    assert "kubernetes-scaling" not in prose
+    assert "[[" not in prose

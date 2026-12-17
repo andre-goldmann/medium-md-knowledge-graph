@@ -16,9 +16,10 @@ concept is compiled into a tolerant surface-form regex:
   match their exact spelling (guard against ambiguous everyday words
   such as "cursor", "continue", "cargo" or "metal").
 
-A match is never taken inside a word, a hyphenated compound, a URL path
-or a file path, which keeps "AI" out of "AISLE" and "Kafka" out of
-"kafka-ops-01.md".
+A match is never taken inside a word, at either end of a hyphenated
+compound, in a URL path or in a file path, which keeps "AI" out of
+"AISLE" and "Kafka" out of "kafka-ops-01.md" and
+"angular-frontend-patterns".
 """
 
 from __future__ import annotations
@@ -29,7 +30,11 @@ from dataclasses import dataclass
 from .normalization import ConceptSpec
 
 _WORD_START = r"(?<![\w\-/.])"
-_WORD_END = r"(?![\w])"
+# No match may end inside a hyphenated compound: a following hyphen glued to
+# a word continues the compound ("angular-frontend-patterns" never yields
+# "Angular", "kafka-ops-01.md" never yields "Kafka"). A hyphen followed by
+# whitespace stays a dash ("Kafka - the good parts" still matches) (#69).
+_WORD_END = r"(?![\w]|-(?=\w))"
 
 
 def form_regex(form: str) -> str:

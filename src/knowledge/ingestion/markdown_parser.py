@@ -27,6 +27,7 @@ from markdown_it import MarkdownIt
 
 FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 WIKI_LINK_RE = re.compile(r"\[\[([^\[\]|#]+)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]")
+WIKI_LINK_CLEAN_RE = re.compile(r"\[\[([^\[\]|#]*)(?:#[^\[\]|]*)?(?:\|([^\[\]]*))?\]\]")
 EXTERNAL_PREFIXES = ("http://", "https://", "mailto://", "mailto:")
 
 MARKDOWN_LINK_TYPE = "markdown_link"
@@ -287,11 +288,16 @@ _BOILER_STRIP_CHARS = " 🚀🦸🏻‍♀️*"
 def clean_inline(text: str) -> str:
     """Strip inline Markdown syntax from one source line, keeping prose.
 
-    Images and bare URLs vanish; inline links keep their label; emphasis
-    markers, inline-code ticks, list markers, blockquote markers, and table
-    pipes are removed; whitespace collapses.
+    Images and bare URLs vanish; inline links keep their label; wiki-links
+    keep only their label — an unlabeled wiki-link is pure navigation and
+    vanishes with its target, so filenames never reach extraction (#69) —
+    emphasis markers, inline-code ticks, list markers, blockquote markers,
+    and table pipes are removed; whitespace collapses.
     """
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
+    text = WIKI_LINK_CLEAN_RE.sub(
+        lambda match: (match.group(2) or "").strip() or " ", text
+    )
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"[*_]{1,3}", "", text)

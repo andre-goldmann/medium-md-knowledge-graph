@@ -189,3 +189,27 @@ def test_frontmatter_tags_become_article_mentions(settings, corpus, nlp, fake_en
         "Event-Driven Architecture",
     }
     assert unmatched == 0  # the unmatched tag stays inert
+
+
+# ---------------------------------------------------------------------------
+# Vocabulary boundaries: filenames and wiki-link targets are not concepts (#69)
+
+
+def test_filename_prefix_does_not_match_a_vocabulary_concept(matchers):
+    """'Angular' must not match inside the filename 'angular-frontend-patterns'."""
+    from knowledge.extraction.vocab_match import find_mentions
+
+    text = "Read [[angular-frontend-patterns frontend architecture]] for details."
+    surfaces = [mention.surface for mention in find_mentions(text, matchers)]
+    assert surfaces == []
+
+
+def test_vocabulary_still_matches_hyphen_interchange_and_trailing_dash(matchers):
+    """Hyphen/space interchange and dash-separated mentions still match."""
+    from knowledge.extraction.vocab_match import find_mentions
+
+    surfaces = [
+        mention.surface
+        for mention in find_mentions("the Apache-Kafka broker and Kafka - the good parts", matchers)
+    ]
+    assert any("Kafka" in surface for surface in surfaces)
