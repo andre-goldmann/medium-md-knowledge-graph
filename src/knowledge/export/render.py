@@ -117,8 +117,12 @@ def render_related_report(
     article_targets = bundle.source_article_targets
     concept_slug_by_name = bundle.concept_slug_by_name
 
+    # Group every relationship before capping: the loader sorts by type, so
+    # truncating the sorted list first would let a large early category
+    # consume the whole allowance and hide later categories despite their
+    # separate per-category limits (#71).
     by_type: dict[str, list[RelatedEdgeView]] = {}
-    for edge in related_edges[: top_n * len(_RELATIONSHIP_ORDER)]:
+    for edge in related_edges:
         by_type.setdefault(edge.relationship_type, []).append(edge)
 
     lines = [f"# Related articles: {article.title or article.path}", ""]

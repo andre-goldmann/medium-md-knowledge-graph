@@ -371,3 +371,49 @@ def test_nested_article_repo_links_point_at_the_source_path(settings, tmp_path):
     assert note.is_file()
     assert not (vault / "articles" / "guides" / "post.md").exists()
     assert "[[articles/other|Other]]" in note.read_text(encoding="utf-8")
+
+
+def test_report_top_n_applies_per_relationship_category():
+    """The loader sorts edges by type, so a large early category must not
+    consume the whole allowance: group everything first, then cap each
+    category at top_n (#71)."""
+    from knowledge.export.loaders import ExportBundle, RelatedEdgeView
+    from knowledge.export.render import render_related_report
+    from knowledge.storage.database import ArticleRow
+    from knowledge.storage.records import EvidenceType
+
+    source = ArticleRow(id=1, path="a.md", title="Source", author="", source_url="",
+                        published_at="", tags=[], content_hash="h")
+    partner = ArticleRow(id=2, path="b.md", title="Partner", author="", source_url="",
+                         published_at="", tags=[], content_hash="h")
+    edges = [
+        RelatedEdgeView(
+            source_id=1, target_id=2, relationship_type="LINKS_TO", score=1.0,
+            evidence=[{"type": EvidenceType.EXPLICIT_LINK, "link_type": "wiki_link",
+                       "target": "b", "label": "Partner"}],
+        )
+    ] * 41
+    edges.append(
+        RelatedEdgeView(
+            source_id=1, target_id=2, relationship_type="RELATED_TO", score=0.9,
+            evidence=[{"type": EvidenceType.RULE, "rules": ["explicit_link"],
+                       "semantic_score": 0.0, "specific_idf_sum": 0.0,
+                       "specific_shared_concepts": 0}],
+        )
+    )
+    empty_targets: dict[int, str] = {}
+    bundle = ExportBundle(
+        article_targets=empty_targets,
+        source_article_targets=empty_targets,
+        report_filenames={},
+        concept_slug_by_name={},
+        concept_files={},
+        articles_by_id={1: source, 2: partner},
+    )
+
+    report = render_related_report(source, edges, top_n=10, bundle=bundle)
+
+    assert "## Related articles (RELATED_TO)" in report
+    assert "## Explicit links (LINKS_TO)" in report
+    assert report.count("rules: `explicit_link`") == 1
+    assert report.count("-> b") == 10  # LINKS_TO capped at top_n
