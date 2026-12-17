@@ -6,6 +6,13 @@ or changed since the last graph run, or a stored processing version that
 differs from the configured one all make the graph stale, and the command
 refuses — telling the developer to run the graph pipeline — without writing
 any Idea artifact.
+
+A current graph is also a *completed* build: the processing-state table is
+the graph-wide build fingerprint, and it must cover exactly the current
+corpus — every Article carries a state row whose content hash matches the
+stored Article and in which all seven pipeline stages are completed. A build
+that crashed after article ingestion (stages 1–4) or between embeddings and
+relationships leaves such a fingerprint behind, and the gate refuses.
 """
 
 from __future__ import annotations
@@ -17,8 +24,11 @@ from pathlib import Path
 from ..graph.builder import scan_article_files, sha256_file
 from ..settings import Settings
 from ..storage import database
+from ..storage.records import PipelineStage
 
 RUN_PIPELINE_HINT = "Run the graph pipeline ('knowledge run') first."
+
+ALL_PIPELINE_STAGES = frozenset(stage.value for stage in PipelineStage)
 
 
 @dataclass(frozen=True)
@@ -117,6 +127,30 @@ def check_graph_currency(settings: Settings) -> GraphCurrency:
         reasons.append(
             f"graph processing version '{stored_processing_version}' does not match "
             f"the configured '{configured_version}'"
+        )
+
+    # The graph-wide build fingerprint: per-Article state must cover the whole
+    # graph with matching hashes and every pipeline stage completed. Ingestion
+    # commits article rows and versions before embeddings and relationships
+    # run, so versions alone cannot distinguish a finished build from a
+    # crashed one (#66).
+    for path in sorted(set(graph_hashes) - set(state)):
+        reasons.append(f"article in the graph has no processing state: {path}")
+    for path in sorted(
+        path
+        for path in set(graph_hashes) & set(state)
+        if state[path]["content_hash"] != graph_hashes[path]
+    ):
+        reasons.append(
+            f"article processing state does not match the stored article: {path}"
+        )
+    for path in sorted(
+        path
+        for path in set(graph_hashes) & set(state)
+        if not ALL_PIPELINE_STAGES <= set(state[path]["stages_completed"])
+    ):
+        reasons.append(
+            f"graph build for '{path}' did not complete every pipeline stage"
         )
 
     return GraphCurrency(

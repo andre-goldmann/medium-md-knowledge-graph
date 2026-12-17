@@ -2,16 +2,21 @@
 
 `knowledge ideas` never re-ingests: it proposes Ideas only from a graph that
 matches the Articles on disk. A missing database, a path or hash mismatch,
-or a processing-version mismatch refuses the run without writing anything —
-the currency error even when --agent is also missing or unknown; a current
-empty library writes an Idea report that says no Articles were found (and
-names the Agent) and skips the ask.
+a processing-version mismatch, or a build that never finished (per-Article
+state missing, stale, or short of the seven pipeline stages) refuses the run
+without writing anything — the currency error even when --agent is also
+missing or unknown; a current empty library writes an Idea report that says
+no Articles were found (and names the Agent) and skips the ask.
 """
+
+import json
+import sqlite3
 
 import pytest
 
 from knowledge import cli
 from knowledge.ideas import artifacts
+from knowledge.ideas.gate import check_graph_currency
 from knowledge.settings import IdeasSettings, PipelineSettings
 
 from corpus_constants import ARTICLE_A, ARTICLE_B
@@ -21,6 +26,16 @@ from corpus_constants import ARTICLE_A, ARTICLE_B
 def populated_with_ideas(populated, config_file):
     """A current graph over the synthetic corpus plus a matching CLI config."""
     return populated, config_file
+
+
+def _reconnect_state(settings, sql: str, parameters: tuple = ()) -> None:
+    """Apply one UPDATE/DELETE to processing_state, as a crashed build would."""
+    conn = sqlite3.connect(settings.paths.database_path)
+    try:
+        conn.execute(sql, parameters)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _write_previous_artifacts(settings):
@@ -94,6 +109,73 @@ def test_article_removed_since_last_graph_run_refuses(populated_with_ideas, caps
     assert cli.main(["--config", str(config_file), "ideas"]) == 1
     err = capsys.readouterr().err
     assert "article in the graph is missing from disk" in err
+
+
+def test_completed_graph_build_is_current(populated):
+    """A build that recorded every pipeline stage for every Article is current."""
+    currency = check_graph_currency(populated)
+    assert currency.current, currency.reasons
+
+
+def test_build_crashed_before_embeddings_is_not_current(populated):
+    """Article ingestion commits hashes and versions before the graph-wide
+    stages; a build that crashed after stage 4 carries per-Article state
+    short of the seven stages, and the gate must refuse."""
+    _reconnect_state(
+        populated,
+        "UPDATE processing_state SET stages_completed = ?",
+        (json.dumps(["1", "2", "3", "4"]),),
+    )
+
+    currency = check_graph_currency(populated)
+    assert not currency.current
+    assert any("did not complete every pipeline stage" in reason for reason in currency.reasons)
+
+
+def test_state_hash_drifted_from_article_is_not_current(populated):
+    """A state row whose hash no longer matches its Article row means the
+    Article was re-ingested and the build never finished; refuse."""
+    _reconnect_state(
+        populated,
+        "UPDATE processing_state SET content_hash = 'deadbeef' WHERE path = ?",
+        (ARTICLE_A,),
+    )
+
+    currency = check_graph_currency(populated)
+    assert not currency.current
+    assert any(
+        "processing state does not match the stored article" in reason
+        for reason in currency.reasons
+    )
+
+
+def test_article_without_processing_state_is_not_current(populated):
+    _reconnect_state(populated, "DELETE FROM processing_state WHERE path = ?", (ARTICLE_B,))
+
+    currency = check_graph_currency(populated)
+    assert not currency.current
+    assert any("has no processing state" in reason for reason in currency.reasons)
+
+
+def test_crashed_build_refuses_the_ideas_command(
+    populated_with_ideas, article_snapshot, capsys
+):
+    """End to end: an incomplete build refuses `knowledge ideas` and points at
+    the one command that finishes the graph."""
+    settings, config_file = populated_with_ideas
+    _write_previous_artifacts(settings)
+    before = article_snapshot(settings)
+    _reconnect_state(
+        settings,
+        "UPDATE processing_state SET stages_completed = ?",
+        (json.dumps(["1", "2", "3", "4"]),),
+    )
+
+    assert cli.main(["--config", str(config_file), "ideas", "--agent", "zai"]) == 1
+    err = capsys.readouterr().err
+    assert "did not complete every pipeline stage" in err
+    assert "knowledge run" in err
+    assert article_snapshot(settings) == before
 
 
 def test_processing_version_mismatch_refuses_and_writes_nothing(
