@@ -24,6 +24,8 @@ Shared passage marker alpha: consumers commit their offsets after processing eve
 
 We deploy each service with Docker and watch the release pipeline dashboards.
 
+The Angular frontend team reads the same dashboards to trace user flows back to the emitting service.
+
 ```bash
 docker compose up -d
 ```
