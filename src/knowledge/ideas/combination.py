@@ -4,9 +4,12 @@ together.
 A pair qualifies when it shares a Concept that appears in at most half of
 the Articles in the run, when one Article links directly to the other, or
 when the graph's article-level semantic similarity meets the configured
-threshold. Candidate phrases never qualify (only approved Concepts count),
-and a URL that does not resolve to another Article is a Mentioned project,
-never pair evidence.
+threshold. A Generic concept (more than half of all Articles in the graph)
+does not count, and neither does a Concept that selected the Articles for
+the run. When a shared Concept remains, the semantic line is left off.
+Candidate phrases never qualify (only approved Concepts count), and a URL
+that does not resolve to another Article is a Mentioned project, never
+pair evidence.
 
 Qualifying evidence permits a Combination; it never requires the model to
 emit one. A published Combination carries the evidence for every pair —
@@ -21,6 +24,7 @@ from dataclasses import dataclass, replace
 from itertools import combinations
 from typing import Mapping, Sequence
 
+from ..graph.relationships import is_generic_concept
 from ..storage import database
 from .model import Idea, PairEvidence
 
@@ -52,8 +56,15 @@ def build_pair_evidence_index(
     article_ids: frozenset[int],
     paths: Mapping[int, str],
     similarity_threshold: float,
+    generic_df_ratio: float = 0.5,
+    omitted_concepts: frozenset[str] = frozenset(),
 ) -> PairEvidenceIndex:
-    """Compute the qualifying evidence for every pair of run Articles."""
+    """Compute the qualifying evidence for every pair of run Articles.
+
+    ``omitted_concepts`` are the canonical Concepts the active Concept
+    filter resolved. Genericity uses every Article in the graph, the same
+    boundary related-article edges already use.
+    """
     details = database.approved_concept_details_by_article(conn)
     names_by_article = {
         article_id: set(details.get(article_id, {})) for article_id in article_ids
@@ -63,6 +74,11 @@ def build_pair_evidence_index(
     for names in names_by_article.values():
         for name in names:
             df[name] = df.get(name, 0) + 1
+    graph_total = len(database.list_articles(conn))
+    df_graph: dict[str, int] = {}
+    for names in details.values():
+        for name in names:
+            df_graph[name] = df_graph.get(name, 0) + 1
 
     link_rows = [
         row
@@ -81,7 +97,9 @@ def build_pair_evidence_index(
         shared = sorted(
             name
             for name in names_by_article[a] & names_by_article[b]
-            if df[name] * 2 <= total  # at most half of the Articles in the run
+            if name not in omitted_concepts
+            and not is_generic_concept(df_graph.get(name, 0), graph_total, generic_df_ratio)
+            and df[name] * 2 <= total  # at most half of the Articles in the run
         )
         for name in shared:
             items.append(
@@ -101,7 +119,7 @@ def build_pair_evidence_index(
                 )
         for row in semantic_rows:
             pair = frozenset((row["source_id"], row["target_id"]))
-            if pair != frozenset((a, b)) or row["score"] < similarity_threshold:
+            if shared or pair != frozenset((a, b)) or row["score"] < similarity_threshold:
                 continue
             items.append(
                 PairEvidence(

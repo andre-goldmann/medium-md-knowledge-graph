@@ -239,6 +239,89 @@ def test_filtered_run_sends_changed_articles_in_full(populated, ideas_settings, 
     assert entries[ARTICLE_A]["content"] == "brief"
 
 
+def _article(title: str, body: str, *, published: str = "2026-06-01") -> str:
+    return (
+        f'---\ntitle: "{title}"\npublished_at: "{published}"\n---\n\n'
+        f"# {title}\n\n{body}\n"
+    )
+
+
+def _eligible_paths(client) -> dict[str, bool]:
+    payload = json.loads(client.calls[0][1])
+    return {article["path"]: article["eligible"] for article in payload["articles"]}
+
+
+def test_singular_of_a_multi_word_concept_makes_the_article_eligible(
+    settings, ideas_settings, run_pipeline_fn, nlp, fake_encode, tokenizer
+):
+    """AI Agent mentions AI Agents; a bare agent, a shortened single-word stem,
+    and a hit inside a longer token or a path do not."""
+    articles = {
+        "personal-ai-agent.md": _article("Personal AI Agent", "A Personal AI Agent keeps the notes."),
+        "hyphenated-agents.md": _article("Hyphenated", "Teams ship AI-Agents for support."),
+        "possessive-agent.md": _article("Possessive", "The AI Agent's memory stays local."),
+        "plural-agents.md": _article("Plural", "AI agents share one history."),
+        "bare-agent.md": _article("Bare", "We asked an agent once and stopped."),
+        "kubernetes.md": _article("Kubernetes", "Kubernetes runs the cluster."),
+        "short-stem.md": _article("Short stem", "Kubernete is not a platform."),
+        "longer-token.md": _article("Longer token", "The XAI Agents club meets on Fridays."),
+        "url-path.md": _article(
+            "URL path",
+            "See https://example.com/ai-agents/docs and open notes/ai-agents.md later.",
+        ),
+    }
+    settings.paths.articles_dir.mkdir(parents=True, exist_ok=True)
+    for name, text in articles.items():
+        (settings.paths.articles_dir / name).write_text(text, encoding="utf-8")
+    run_pipeline_fn(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+
+    configured = ideas_settings()
+    client = FakeClient(_model_response([_raw_idea("Grounded", ["personal-ai-agent.md"])]))
+    assert _run(configured, client, concepts=("AI agents",)) == 0
+
+    eligible = _eligible_paths(client)
+    assert eligible["personal-ai-agent.md"] is True
+    assert eligible["hyphenated-agents.md"] is True
+    assert eligible["possessive-agent.md"] is True
+    assert eligible["plural-agents.md"] is True
+    assert eligible["bare-agent.md"] is False
+    assert eligible["kubernetes.md"] is False
+    assert eligible["short-stem.md"] is False
+    assert eligible["longer-token.md"] is False
+    assert eligible["url-path.md"] is False
+
+    report = (configured.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
+    assert "Grounded" in report
+
+
+def test_typed_singular_that_is_not_a_name_or_alias_selects_nothing(
+    settings, ideas_settings, run_pipeline_fn, nlp, fake_encode, tokenizer, capsys
+):
+    settings.paths.articles_dir.mkdir(parents=True, exist_ok=True)
+    (settings.paths.articles_dir / "personal-ai-agent.md").write_text(
+        _article("Personal AI Agent", "A Personal AI Agent keeps the notes."),
+        encoding="utf-8",
+    )
+    (settings.paths.articles_dir / "kubernetes.md").write_text(
+        _article("Kubernetes", "Kubernetes runs the cluster."),
+        encoding="utf-8",
+    )
+    run_pipeline_fn(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+
+    configured = ideas_settings()
+    client = FakeClient(_model_response([_raw_idea("Never", ["personal-ai-agent.md"])]))
+    assert _run(configured, client, concepts=("AI Agent",)) == 0
+    out = capsys.readouterr().out
+    assert "'AI Agent' matched no concept name or alias" in out
+    assert client.calls == []
+
+    stem = FakeClient(_model_response([_raw_idea("Cluster", ["kubernetes.md"])]))
+    assert _run(configured, stem, concepts=("Kubernetes",), force=True) == 0
+    eligible = _eligible_paths(stem)
+    assert eligible["kubernetes.md"] is True
+    assert eligible["personal-ai-agent.md"] is False
+
+
 def test_ideas_command_concept_flag_via_cli(
     populated, ideas_settings, monkeypatch, capsys
 ):

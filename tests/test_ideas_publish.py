@@ -180,6 +180,39 @@ def test_invented_repository_url_is_rejected_real_url_kept(populated, ideas_sett
     assert EDA_URL in report
 
 
+def test_a_slug_is_not_rewritten_into_a_repository_url(populated, ideas_settings):
+    settings = ideas_settings()
+    client = FakeClient(
+        _model_response(
+            [
+                _raw_idea(
+                    "Slug Keeper",
+                    [ARTICLE_A],
+                    building_blocks=[
+                        {"name": "Ghost note", "url": "ghost-note.md"},
+                        {"name": "Invented Repo", "url": "https://github.com/ghost/note"},
+                        {"name": "Docker", "url": ""},
+                    ],
+                )
+            ]
+        )
+    )
+
+    assert _run(settings, client) == 0
+    ideas_payload = json.loads(
+        (settings.ideas.output_dir / artifacts.IDEAS_NAME).read_text(encoding="utf-8")
+    )
+    blocks = ideas_payload["ideas"][0]["building_blocks"]
+    assert blocks == [
+        {"name": "Ghost note", "url": "ghost-note.md"},
+        {"name": "Docker", "url": ""},
+    ]
+    report = (settings.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
+    assert "Ghost note (ghost-note.md)" in report
+    assert "https://github.com/ghost/note" in report
+    assert "rejected building block 'Invented Repo'" in report
+
+
 def test_invalid_rating_is_dropped(populated, ideas_settings):
     settings = ideas_settings()
     client = FakeClient(

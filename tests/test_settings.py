@@ -40,7 +40,7 @@ def test_repository_config_loads_with_spec_defaults():
     assert settings.relationships.similar_to.minimum_article_similarity == 0.55
     assert settings.relationships.top_k_chunk_matches == 3
     assert settings.export.related_top_n == 10
-    assert settings.pipeline.processing_version == "v3"
+    assert settings.pipeline.processing_version == "v4"
     assert tuple(settings.paths.exclude_dirs) == ("evals",)
     assert settings.traversal.max_hops == 4
     assert settings.traversal.max_concept_degree == 50

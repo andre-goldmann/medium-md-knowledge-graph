@@ -182,6 +182,8 @@ def _run_with_articles(
             article_ids=frozenset(paths_by_id),
             paths=paths_by_id,
             similarity_threshold=settings.relationships.similar_to.minimum_article_similarity,
+            generic_df_ratio=settings.relationships.concepts.generic_df_ratio,
+            omitted_concepts=frozenset(concept_filter_result.matched_concepts),
         )
     finally:
         conn.close()

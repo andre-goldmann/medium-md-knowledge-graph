@@ -30,3 +30,52 @@ def rank_and_cap(ideas: tuple[Idea, ...], *, max_ideas: int) -> tuple[tuple[Idea
     ordered = sort_ideas(ideas)
     kept = tuple(ordered[: max(0, max_ideas)])
     return kept, len(ordered) - len(kept)
+
+
+def select_published(
+    ideas: tuple[Idea, ...], *, max_ideas: int
+) -> tuple[tuple[Idea, ...], tuple[tuple[str, str], ...], int]:
+    """Walk the rank order and keep an Idea while the published set is under
+    the global cap, the Idea is not a third Single-article Idea for its
+    Article, and the Idea is not a second Combination for that exact set of
+    Articles.
+
+    A skipped Idea frees its slot for the next Idea. Once the global cap is
+    full, every further Idea counts only toward the cap and is not also
+    recorded as a named skip. Combinations do not count toward the two
+    Single-article Ideas an Article may have.
+    """
+    ordered = sort_ideas(ideas)
+    kept: list[Idea] = []
+    skipped: list[tuple[str, str]] = []
+    over_cap = 0
+    singles: dict[str, int] = {}
+    combination_sets: set[frozenset[str]] = set()
+    limit = max(0, max_ideas)
+    for idea in ordered:
+        if len(kept) >= limit:
+            over_cap += 1
+            continue
+        if idea.is_combination:
+            article_set = frozenset(idea.articles)
+            if article_set in combination_sets:
+                named = " + ".join(f"'{path}'" for path in sorted(article_set))
+                skipped.append(
+                    (idea.name, f"the set of Articles {named} already has a Combination")
+                )
+                continue
+            combination_sets.add(article_set)
+            kept.append(idea)
+            continue
+        article = idea.articles[0] if idea.articles else ""
+        if singles.get(article, 0) >= 2:
+            skipped.append(
+                (
+                    idea.name,
+                    f"the Article '{article}' already has two Single-article Ideas",
+                )
+            )
+            continue
+        singles[article] = singles.get(article, 0) + 1
+        kept.append(idea)
+    return tuple(kept), tuple(skipped), over_cap

@@ -78,9 +78,11 @@ def render_report(data: ReportData) -> str:
         return "\n".join(lines) + "\n"
 
     cap = f" of at most {data.max_ideas}" if data.max_ideas is not None else ""
+    published_count = len(data.published)
+    idea_word = "Idea" if published_count == 1 else "Ideas"
     lines.append(
         f"{len(data.articles)} Article(s) read; "
-        f"{len(data.published)} Idea{cap} proposed; {len(data.dropped)} dropped."
+        f"{published_count} {idea_word}{cap} proposed; {len(data.dropped)} dropped."
     )
     if data.over_cap:
         lines.append(
@@ -208,7 +210,7 @@ def _render_evidence(item: PairEvidence) -> str:
     pair = f"`{item.article_a}` + `{item.article_b}`"
     label = _KIND_LABELS.get(item.kind, item.kind)
     if item.kind == "shared_concept":
-        return f"- {pair} — {label}: {item.concept}"
+        return f"{pair} — {label}: {item.concept}"
     if item.kind == "explicit_link":
         return f"{pair} — {label}: links to `{item.link_target}`"
     score = f" (score {item.score})" if item.score is not None else ""

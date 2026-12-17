@@ -28,6 +28,9 @@ ONLY in the provided articles. Rules:
 - Never propose rebuilding an existing project: a project, repository, tool,
   framework, or MCP server an article names is a building block (a Mentioned
   project), not an Idea.
+- At most two Single-article Ideas may come from one Article. Give each a
+  twist the Article does not already list as a build. A Combination does
+  not count toward that two.
 - A building-block repository link must be a URL that appears in one of the
   Idea's grounding articles; never invent a repository. Omit the URL when
   the articles do not name one.
@@ -40,8 +43,9 @@ ONLY in the provided articles. Rules:
   (the projects the article names; a `url` only when the article shows one).
 - The fields `solution`, `monetization`, `target_group`, `mvp_scope`, and
   `effort` are your proposal for the product, not claims the articles made.
-- `platform_fit` is one sentence naming which part of the platform described
-  below the Idea would help, or an empty string when it would not.
+- `platform_fit` is one sentence naming a part the platform described
+  below already has that the Idea would help, or an empty string when the
+  Idea would only add another service on that stack.
 - `rating` is an integer from 1 to 5 with a short `rating_rationale`.
 
 The platform to judge fit against: {platform_description}

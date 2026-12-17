@@ -104,11 +104,13 @@ def publish(
 ) -> PublishOutcome:
     """Omit and rename against the history, cap, append, and write the file."""
     after_history, history_dropped = _apply_omit_and_rename(ideas, history)
-    published, over_cap = ranking_module.rank_and_cap(after_history, max_ideas=max_ideas)
+    published, skipped, over_cap = ranking_module.select_published(
+        after_history, max_ideas=max_ideas
+    )
     write_history(output_dir, _append_published(history, published))
     return PublishOutcome(
         published=published,
-        dropped=history_dropped,
+        dropped=history_dropped + skipped,
         over_cap=over_cap,
     )
 

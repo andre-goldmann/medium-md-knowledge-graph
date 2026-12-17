@@ -1,5 +1,5 @@
 # Pipeline configuration for Medium Markdown Knowledge Graph.
-# v3: relationship thresholds calibrated on the labeled-pair benchmark
+# v4: relationship thresholds calibrated on the labeled-pair benchmark
 # (articles/evals/labeled-pairs.yaml) following the corrected-vault study.
 
 paths:
@@ -20,10 +20,9 @@ paths:
 
 pipeline:
   # Manual bump triggers full reprocessing of every article on the next run.
-  # v3: Medium metadata-block parsing, prose-only chunking, vocabulary
-  # matching with salience/IDF weighting, tiered RELATED_TO rules, vault
-  # export; reprocesses everything.
-  processing_version: "v3"
+  # v4: multi-word Concepts match a trailing singular (ADR 0002), so a
+  # pipeline run re-matches Articles whose files did not change.
+  processing_version: "v4"
 
 chunking:
   target_tokens: 190

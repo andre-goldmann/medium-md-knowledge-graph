@@ -113,7 +113,7 @@ class ExportSettings:
 
 @dataclass(frozen=True)
 class PipelineSettings:
-    processing_version: str = "v3"
+    processing_version: str = "v4"
 
 
 @dataclass(frozen=True)

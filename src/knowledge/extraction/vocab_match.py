@@ -7,6 +7,9 @@ concept is compiled into a tolerant surface-form regex:
   ("Multi-Agent System" matches "multi agent system"),
 - an optional plural suffix ("s"/"es") and possessive ("'s") is accepted
   ("Subagents" matches "subagent's"),
+- a multi-word form whose last word ends in "s" also matches that word
+  with one "s" removed ("AI Agents" matches "AI Agent"); a one-word
+  form such as "Kubernetes" stays exact,
 - matching is longest-first and non-overlapping, so "Claude Opus 5.5"
   wins over the shorter "Opus" alias,
 - case-insensitive by default; concepts flagged ``case_sensitive`` only
@@ -32,14 +35,23 @@ _WORD_END = r"(?![\w])"
 def form_regex(form: str) -> str:
     """Compile one surface form into a tolerant regex body.
 
-    Ported from the corrected-vault generator (``core.form_regex``):
-    hyphen/space equivalence plus optional plural and possessive
-    suffixes, anchored by word-boundary lookarounds.
+    Hyphen and space are interchangeable. A multi-word form whose last
+    word ends in ``s`` is matched from that word with one ``s`` removed,
+    so ``AI Agents`` also matches ``AI Agent`` (ADR 0002). The optional
+    plural suffix and possessive still apply to that stem, which keeps
+    ``AI agents``, ``AI-Agents``, and ``AI Agent's``. A one-word form is
+    left whole, so ``Kubernetes`` does not match a shortened stem.
+    Word-boundary lookarounds are unchanged.
     """
     parts = [part for part in re.split(r"[\s\-]+", form) if part]
+    trailing = ""
+    if len(parts) > 1 and len(parts[-1]) > 1 and parts[-1][-1] in "sS":
+        trailing = parts[-1][-1]
+        parts[-1] = parts[-1][:-1]
     body = r"[\s\-]?".join(re.escape(part) for part in parts)
     if re.search(r"[A-Za-z]$", form):
-        suffix = r"(?:s|es)?(?:['’]s)?"
+        plural = rf"(?:{re.escape(trailing)}|es)?" if trailing else r"(?:s|es)?"
+        suffix = plural + r"(?:['’]s)?"
     else:
         suffix = r"(?:['’]s)?"
     return _WORD_START + body + suffix + _WORD_END

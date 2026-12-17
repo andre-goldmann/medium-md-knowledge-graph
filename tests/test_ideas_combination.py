@@ -332,3 +332,122 @@ def test_qualifying_pair_is_not_required_to_become_a_combination(populated, idea
 
 def _raw_name_pair(name: str, articles: list[str]) -> dict:
     return _raw_idea(name, articles)
+
+
+def test_shared_concept_line_has_one_bullet_and_hides_semantic_similarity(
+    populated, ideas_settings
+):
+    settings = ideas_settings()
+    articles, _ = _pair_index(settings)
+    ids = {article.path: article.id for article in articles}
+    _add_semantic_row(settings, ids[ARTICLE_A], ids[ARTICLE_B], 0.8)
+
+    client = FakeClient(_model_response([_raw_idea("Event Pair", [ARTICLE_A, ARTICLE_B])]))
+    assert _run(settings, client) == 0
+    idea = _published(settings)[0]
+    kinds = {item["kind"] for item in idea["pair_evidence"]}
+    assert "shared_concept" in kinds
+    assert "semantic_similarity" not in kinds
+
+    report = (settings.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
+    assert "semantic similarity:" not in report
+    shared_lines = [line for line in report.splitlines() if "shared concept:" in line]
+    assert shared_lines
+    assert all(line.startswith("- `") and not line.startswith("- -") for line in shared_lines)
+    assert "\n- - " not in report
+
+
+def test_semantic_line_stays_when_the_filter_concept_was_the_shared_concept(
+    populated, ideas_settings
+):
+    settings = ideas_settings()
+    articles, _ = _pair_index(settings)
+    ids = {article.path: article.id for article in articles}
+    _add_semantic_row(settings, ids[ARTICLE_A], ids[ARTICLE_C], 0.72)
+
+    client = FakeClient(_model_response([_raw_idea("UI Bridge", [ARTICLE_A, ARTICLE_C])]))
+    assert run_ideas(
+        settings,
+        agent="zai",
+        concept_filter=("Angular",),
+        client_factory=lambda agent: client,
+    ) == 0
+    idea = _published(settings)[0]
+    kinds = {item["kind"] for item in idea["pair_evidence"]}
+    concepts = {item.get("concept") for item in idea["pair_evidence"]}
+    assert "Angular" not in concepts
+    assert "explicit_link" in kinds
+    assert "semantic_similarity" in kinds
+    report = (settings.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
+    assert "semantic similarity:" in report
+    assert "shared concept: Angular" not in report
+
+
+def test_filter_concept_leaves_a_specific_shared_concept(populated, ideas_settings):
+    settings = ideas_settings()
+    client = FakeClient(_model_response([_raw_idea("Kafka Pair", [ARTICLE_A, ARTICLE_B])]))
+    assert run_ideas(
+        settings,
+        agent="zai",
+        concept_filter=("kafka",),
+        client_factory=lambda agent: client,
+    ) == 0
+    idea = _published(settings)[0]
+    concepts = {item.get("concept") for item in idea["pair_evidence"]}
+    assert "Apache Kafka" not in concepts
+    assert "Docker" in concepts
+
+
+def test_only_a_filter_concept_drops_the_combination(populated, ideas_settings):
+    settings = ideas_settings()
+    articles, _ = _pair_index(settings)
+    ids = {article.path: article.id for article in articles}
+    _add_concept_mention(settings, ids[ARTICLE_B], "Rust")
+    _add_concept_mention(settings, ids[ARTICLE_C], "Rust")
+
+    client = FakeClient(_model_response([_raw_idea("Rust Only", [ARTICLE_B, ARTICLE_C])]))
+    assert run_ideas(
+        settings,
+        agent="zai",
+        concept_filter=("Rust",),
+        client_factory=lambda agent: client,
+    ) == 0
+    assert _published(settings) == []
+    report = (settings.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
+    assert "Rust Only: claims a Combination but the pair" in report
+    assert "lacks qualifying evidence" in report
+
+
+def test_generic_concept_is_judged_over_the_whole_graph(
+    populated, ideas_settings, run_pipeline_fn, nlp, fake_encode, tokenizer
+):
+    """A Concept on more than half the graph is generic even when it is on
+    only half the Articles in the run. Exactly half the graph stays specific."""
+    settings = ideas_settings()
+    for name in ("early-one.md", "early-two.md"):
+        (settings.paths.articles_dir / name).write_text(
+            "---\n"
+            f'title: "{name}"\n'
+            'published_at: "2025-06-01"\n'
+            "---\n\n"
+            f"# {name}\n\n"
+            "Notes from before the window.\n",
+            encoding="utf-8",
+        )
+    run_pipeline_fn(settings, nlp=nlp, encode_fn=fake_encode, tokenizer=tokenizer)
+
+    articles, _ = _pair_index(settings)
+    ids = {article.path: article.id for article in articles}
+    for path in (ARTICLE_B, ARTICLE_D, "early-one.md", "early-two.md"):
+        _add_concept_mention(settings, ids[path], "Rust")
+    for path in (ARTICLE_B, ARTICLE_D, "early-one.md"):
+        _add_concept_mention(settings, ids[path], "Go")
+
+    client = FakeClient(_model_response([_raw_idea("Specific Pair", [ARTICLE_B, ARTICLE_D])]))
+    assert _run(settings, client) == 0
+    idea = _published(settings)[0]
+    concepts = {item.get("concept") for item in idea["pair_evidence"]}
+    assert concepts == {"Go"}
+    report = (settings.ideas.output_dir / artifacts.REPORT_NAME).read_text(encoding="utf-8")
+    assert "shared concept: Go" in report
+    assert "shared concept: Rust" not in report
