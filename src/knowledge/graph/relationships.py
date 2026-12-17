@@ -208,16 +208,6 @@ def _rule_evidence(reasons: list[str], semantic_score: float, overlap: ConceptOv
     return [item]
 
 
-def _directed_links(
-    links: Sequence[LinkEvidence], source_id: int, target_id: int
-) -> list[LinkEvidence]:
-    return [
-        link
-        for link in links
-        if (link.article_id, link.target_article_id) in ((source_id, target_id), (target_id, source_id))
-    ]
-
-
 def synthesize_related_reasons(
     *,
     explicit_link: bool,
@@ -292,7 +282,17 @@ def build_relationships(
         pair = (min(link.article_id, link.target_article_id), max(link.article_id, link.target_article_id))
         links_by_pair.setdefault(pair, []).append(link)
 
-    pairs = {tuple(sorted((pair.article_a_id, pair.article_b_id))) for pair in article_pair_matches}
+    # Index semantic matches and links by canonical Article pair once; the
+    # per-pair loop below only does dictionary lookups. Scanning the dense
+    # match list per pair made synthesis O(N⁴), including on unchanged runs
+    # (#67).
+    matches_by_pair: dict[tuple[int, int], object] = {}
+    for pair_match in article_pair_matches:
+        pair = tuple(sorted((pair_match.article_a_id, pair_match.article_b_id)))
+        if pair not in matches_by_pair:
+            matches_by_pair[pair] = pair_match
+
+    pairs = set(matches_by_pair)
     # Concept-only pairs still qualify for SHARES_CONCEPT / concept-driven RELATED_TO.
     article_ids = set(concept_details_by_article)
     for source_id in article_ids:
@@ -300,8 +300,7 @@ def build_relationships(
             if source_id < target_id:
                 pairs.add((source_id, target_id))
     # Explicit links are facts even when one side has no concept data yet.
-    for link in resolved_links:
-        pairs.add((min(link.article_id, link.target_article_id), max(link.article_id, link.target_article_id)))
+    pairs.update(links_by_pair)
 
     for source_id, target_id in sorted(pairs):
         stats_a = concept_details_by_article.get(source_id, {})
@@ -313,13 +312,10 @@ def build_relationships(
             total_articles,
             concepts_settings.generic_df_ratio,
         )
-        links = _directed_links(resolved_links, source_id, target_id)
-        pair_match = next(
-            (p for p in article_pair_matches if tuple(sorted((p.article_a_id, p.article_b_id))) == (source_id, target_id)),
-            None,
-        )
+        links = links_by_pair.get((source_id, target_id), [])
         # Article semantic score ignores the evidence threshold: the top-k mean
         # is raw, so rules calibrated below the chunk cutoff still apply.
+        pair_match = matches_by_pair.get((source_id, target_id))
         semantic_score = pair_match.raw_score if pair_match else 0.0
         # --- SHARES_CONCEPT: specific shared concepts with enough IDF weight ---
         if overlap.specific and (

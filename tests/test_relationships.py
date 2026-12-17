@@ -540,3 +540,77 @@ def test_collect_article_vocabulary_mentions_salience_and_quotes():
     assert docker["frequency"] == 1
     assert docker["salient"] is False  # single passing mention
     assert docker["quotes"] == ["Docker packages the services."]
+
+
+# ---------------------------------------------------------------------------
+# Pair indexing (quartic runtime regression, #67)
+
+
+class _CountingSequence(list):
+    """A list that counts how often it is iterated — a proxy for the linear
+    scans that made dense synthesis O(N⁴)."""
+
+    def __init__(self, items):
+        super().__init__(items)
+        self.iterations = 0
+
+    def __iter__(self):
+        self.iterations += 1
+        return super().__iter__()
+
+
+def test_synthesis_indexes_pairs_and_links_instead_of_rescanning():
+    """Dense pair results are indexed by canonical pair once; the per-pair
+    loop does dictionary lookups, never a rescan of matches or links (#67)."""
+    details = {1: _details({"X"}), 2: _details({"X"}), 3: _details({"Z"}), 4: _details({"W"})}
+    dense_matches = [
+        ArticlePairMatches(
+            article_a_id=source,
+            article_b_id=target,
+            article_score=0.9,
+            raw_score=0.9,
+            matches=[ChunkMatch(source, target, 0.9, f"A{source} > S", f"A{target} > S")],
+        )
+        for source, target in [(1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)]
+    ]
+    links = [
+        LinkEvidence(article_id=1, target_article_id=2, link_type="markdown_link", target="b.md", label="B"),
+        LinkEvidence(article_id=3, target_article_id=4, link_type="wiki_link", target="d.md", label="D"),
+    ]
+    counted_matches = _CountingSequence(dense_matches)
+    counted_links = _CountingSequence(links)
+
+    records = build_relationships(
+        counted_matches, details, counted_links, make_settings(minimum_idf_sum=0.5), "v1"
+    )
+
+    # All four channels still fire on the dense corpus.
+    assert {r.relationship_type for r in records} >= {
+        RELATED_TO,
+        SEMANTICALLY_SIMILAR,
+        SHARES_CONCEPT,
+        EXPLICIT_LINK,
+    }
+    explicit = [r for r in records if r.relationship_type == EXPLICIT_LINK]
+    assert {(r.source_id, r.target_id) for r in explicit} == {(1, 2), (3, 4)}
+    # One upfront pass each: the canonical pair set and the pair indexes. The
+    # old code rescanned matches and links once per Article pair (6 extra
+    # iterations each here).
+    assert counted_matches.iterations <= 2
+    assert counted_links.iterations <= 2
+
+
+def test_synthesis_keeps_first_pair_match_for_a_duplicated_pair():
+    """A duplicated canonical pair keeps the first match, as the linear scan did."""
+    first = _pair(score=0.99)
+    duplicate = ArticlePairMatches(
+        article_a_id=2,
+        article_b_id=1,  # reversed order, same canonical pair (1, 2)
+        article_score=0.5,
+        raw_score=0.5,
+        matches=[ChunkMatch(2, 1, 0.5, "B > S", "A > S")],
+    )
+    details = {1: _details({"X"}), 2: _details({"X"}), 3: _details({"Z"}), 4: _details({"W"})}
+    records = build_relationships([first, duplicate], details, [], make_settings(), "v1")
+    similar = next(r for r in records if r.relationship_type == SEMANTICALLY_SIMILAR)
+    assert similar.score == pytest.approx(0.99)
