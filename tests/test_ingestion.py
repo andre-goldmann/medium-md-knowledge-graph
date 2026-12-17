@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 
 from knowledge.graph.builder import run_pipeline, scan_article_files
-from knowledge.ingestion.markdown_parser import parse_article, resolve_links
+from knowledge.ingestion.markdown_parser import extract_prose_blocks, parse_article, resolve_links
 from knowledge.storage import database
 from corpus_constants import ARTICLE_A, ARTICLE_B
 
@@ -398,3 +398,48 @@ def test_link_repoints_after_target_removed_and_readded(
         row["resolved"] == 1 and row["target_article_id"] == new_id for row in links
     )
     assert edges
+
+
+# ---------------------------------------------------------------------------
+# Promo filtering and wiki-link cleaning in prose extraction (#68, #69)
+
+
+def test_technical_subscribe_sentences_survive_promo_filtering():
+    """Publish-subscribe explanations are content, not calls to action (#68)."""
+    lines = [
+        "# Messaging",
+        "",
+        "Kafka consumers subscribe to topics and process incoming events.",
+        "",
+        "Redis implements publish-subscribe messaging between services.",
+        "",
+        "Clients subscribe to the topic to receive every event.",
+    ]
+    prose = "\n".join(block.text for block in extract_prose_blocks(lines))
+    assert "Kafka consumers subscribe to topics" in prose
+    assert "publish-subscribe messaging" in prose
+    assert "Clients subscribe to the topic" in prose
+
+
+def test_promotional_subscribe_calls_to_action_are_still_dropped():
+    lines = [
+        "# Title",
+        "",
+        "Subscribe to my newsletter for weekly updates.",
+        "",
+        "Please subscribe to get my latest article for Free.",
+        "",
+        "Don't forget to subscribe to the blog.",
+        "",
+        "Subscribe now and never miss a post.",
+        "",
+        "Subscribe.",
+        "",
+        "Real content about Kafka keeps flowing below the promos.",
+    ]
+    prose = "\n".join(block.text for block in extract_prose_blocks(lines))
+    assert "newsletter" not in prose
+    assert "Please subscribe" not in prose
+    assert "forget to subscribe" not in prose
+    assert "never miss a post" not in prose
+    assert prose == "Real content about Kafka keeps flowing below the promos."

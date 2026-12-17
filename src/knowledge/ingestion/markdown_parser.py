@@ -265,9 +265,20 @@ BOILER_HEAD_RE = re.compile(
     re.IGNORECASE,
 )
 # Single promo/newsletter lines ("Follow me ...", "Give it a clap ...").
+# "Subscribe" is a call to action only in recognizable shapes — polite
+# imperatives, author- or newsletter-directed objects, urgency adverbs, or a
+# standalone imperative line. Technical prose about consumers and
+# publish-subscribe messaging ("consumers subscribe to topics") survives (#68).
 PROMO_LINE_RE = re.compile(
-    r"(\bclaps?\b|👏|\bfollow\s+(me|\*\*)|subscribe|found this useful\?"
-    r"|share your favorite tools in the comments|support me|follow me on)",
+    r"(\bclaps?\b|👏|\bfollow\s+(me|\*\*)|found this useful\?"
+    r"|share your favorite tools in the comments|support me|follow me on"
+    r"|\bplease\s+subscribe\b|\bdon['’]t\s+forget\s+to\s+subscribe\b"
+    r"|\bsubscribe\s+to\s+(?:get\b|my\b|our\b|this\b)"
+    r"|\bsubscribe\s+to\s+(?:the\s+)?(?:newsletter|blog|feed|mailing\s+list"
+    r"|e-?mails?|updates|posts|publication|substack)\b"
+    r"|\bsubscribe\s+for\s+(?:more|updates|future|weekly|regular|new|exclusive)\b"
+    r"|\bsubscribe\s+(?:now|today)\b"
+    r"|^\s*(?:[-*+]\s*)?\**\s*subscribe(?:\s+me)?\s*\**\s*[.!]*\s*$)",
     re.IGNORECASE,
 )
 _BOILER_STRIP_CHARS = " 🚀🦸🏻‍♀️*"
